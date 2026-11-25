@@ -1582,6 +1582,8 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
   essence_guide_step2: { 'zh-CN': '资产库/书籍/暗线：筛选、反哺到写作项目、追踪伏笔回收', 'en-US': 'Assets/books/subplots: filter, feed back into a writing project, track foreshadowing payoff' },
   essence_guide_step3: { 'zh-CN': '宪法审查：粘贴草稿校验世界观与角色声线是否跑偏', 'en-US': 'Constitution check: paste a draft to verify world rules and character voice' },
   essence_guide_what: { 'zh-CN': '精华工坊：精读一部好书，沉淀为可复用的五维写作资产', 'en-US': 'Essence Studio: close-read a great book into reusable five-dimension writing assets' },
+  home_stale_warning: { 'zh-CN': '数据刷新失败，下面显示的是上次成功加载的数据：', 'en-US': 'Refresh failed; showing the last successfully loaded data: ' },
+  home_refresh_retry: { 'zh-CN': '重试', 'en-US': 'Retry' },
   studio_copy: { 'zh-CN': '复制', 'en-US': 'Copy' },
   studio_chapter_no_label: { 'zh-CN': '章节号', 'en-US': 'Chapter No.' },
   studio_ref_outline: { 'zh-CN': '引用细纲到正文', 'en-US': 'Insert Outline into Text' },

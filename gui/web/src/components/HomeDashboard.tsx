@@ -104,6 +104,19 @@ export default function HomeDashboard() {
       >
       {overview && (
       <>
+      {/* 2026-11-25 实测缺陷：已有数据时刷新失败，旧实现静默保留旧数据，
+          用户完全不知道看到的是过期数字。这里补一条非阻断提示。 */}
+      {loadError && (
+        <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setLoadError(null)}
+          action={
+            <Button size="small" color="inherit" onClick={retry}>
+              {t('home_refresh_retry', '重试')}
+            </Button>
+          }>
+          {t('home_stale_warning', '数据刷新失败，下面显示的是上次成功加载的数据：')}
+          {' '}{typeof loadError === 'string' ? loadError : (loadError as Error)?.message ?? ''}
+        </Alert>
+      )}
       {/* —— 页眉：书卷气标题 —— */}
       <Box sx={{ mb: 3, ...stagger(0) }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1 }}>
