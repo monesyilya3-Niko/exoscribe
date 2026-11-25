@@ -70,13 +70,27 @@ class TestStaleTaskRecovery(unittest.TestCase):
         self.assertEqual(cs["c1-b1"]["status"], "failed")
         self.assertEqual(cs["c1-b2"]["status"], "pending")
 
-    def test_task_status_running_and_paused_become_idle(self):
+    def test_task_status_running_becomes_idle(self):
         from gui import services, state_store
-        for bid, status in (("回收书3", "running"), ("回收书4", "paused")):
-            self._seed(bid, status, {})
-            services.recover_stale_tasks()
-            self.assertEqual(state_store.load_state(bid)["status"], "idle",
-                             f"{status} 未被回收")
+        self._seed("回收书3", "running", {})
+        services.recover_stale_tasks()
+        self.assertEqual(state_store.load_state("回收书3")["status"], "idle")
+
+    def test_task_status_paused_is_preserved(self):
+        """暂停是用户的主动意图，重启后必须保留（2026-11-25 实测缺陷）。
+
+        旧实现把 paused 也退回 idle：用户「停一下回头继续」后重启程序，
+        界面变成「未开始」，已完成的批还在却完全看不出来，只能从头再跑。
+        """
+        from gui import services, state_store
+        self._seed("回收书4", "paused", {"c1-b0": "running", "c1-b1": "success"})
+        services.recover_stale_tasks()
+        st = state_store.load_state("回收书4")
+        self.assertEqual(st["status"], "paused", "暂停态被误清除")
+        self.assertEqual(st["chapter_states"]["c1-b0"]["status"], "pending",
+                         "running 批仍应退回 pending")
+        self.assertEqual(st["chapter_states"]["c1-b1"]["status"], "success",
+                         "已完成的批必须保留")
 
     def test_done_task_not_touched(self):
         from gui import services, state_store

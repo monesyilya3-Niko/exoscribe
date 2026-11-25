@@ -1038,7 +1038,12 @@ def recover_stale_tasks() -> int:
             if isinstance(rec, dict) and rec.get("status") == "running":
                 rec["status"] = "pending"
                 changed = True
-        if state.get("status") in ("running", "paused"):
+        # 2026-11-25 实测缺陷：旧实现把 running 与 paused 一律退回 idle。
+        # running 必须退（进程已死，没人会再推进它）；但 **paused 是用户的
+        # 主动意图**——「我先停一下，回头继续」。重启后把它抹成 idle，界面就
+        # 变成「未开始」，用户只能从头再跑，已完成的批虽然还在但完全看不出来。
+        # 现在保留 paused，用户重启后仍可直接「继续」。
+        if state.get("status") == "running":
             state["status"] = "idle"
             changed = True
         if not changed:
