@@ -1,6 +1,6 @@
 {
   "version": "1.3.1",
-  "generated_at": "2026-11-25T03:44:39.637641-08:00",
+  "generated_at": "2026-11-25T10:49:14.042175-08:00",
   "files": {
     "campus-redemption-commercial-obs-distilled.json": {
       "sha256": "433289e106b711c07e85b2ae30f060b2fbc332ed151dcd404d62e50a438850f6",
@@ -752,9 +752,10 @@
       ]
     },
     "taboo-library.json": {
-      "sha256": "f2be12fc939717a23fd4efecbd30cb981014003e5c8ecf7148178418ae91d3fd",
+      "sha256": "6a9112c4fecdfd0bbd82b8f295080f847b4a1c7d87097c6731a806a911dc8b90",
       "previous_hashes": [
-        "ccac1d9cc254d7543e405cb3574bc27816a9d80f738a3738e5d09a1979185577"
+        "ccac1d9cc254d7543e405cb3574bc27816a9d80f738a3738e5d09a1979185577",
+        "f2be12fc939717a23fd4efecbd30cb981014003e5c8ecf7148178418ae91d3fd"
       ]
     },
     "trope-library.json": {

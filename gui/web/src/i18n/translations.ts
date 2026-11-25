@@ -592,8 +592,8 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'en-US': '[Actionable Fix]',
   },
   poison_library_desc: {
-    'zh-CN': '数百万商业读者验证的 10 大弃坑毒点红线清单。下笔前对照自检，避免因为一处剧情瑕疵引发书评区差评暴动。',
-    'en-US': '10 fatal taboo rules verified by millions of webnovel readers. Review before publishing to avoid mass reader dropoffs.',
+    'zh-CN': '网文创作中反复出现的 10 大弃坑毒点红线清单（编辑经验归纳）。下笔前对照自检，避免因为一处剧情瑕疵引发书评区差评。',
+    'en-US': '10 common reader-abandonment pitfalls distilled from web-fiction editing experience. Self-check before you write.',
   },
   poison_fatal_tag: {
     'zh-CN': '绝对红线',
