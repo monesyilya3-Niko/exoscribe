@@ -26,6 +26,10 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from gui import admin, auto_backup, config, db, router, services, text_access
+
+#: 是否把每条 HTTP 访问记录以 INFO 落盘。默认关闭（降为 DEBUG），
+#: 需要排查访问链路时设 NOVEL_LAB_ACCESS_LOG=1。
+_ACCESS_LOG_ENABLED = os.environ.get("NOVEL_LAB_ACCESS_LOG", "").strip() in ("1", "true", "yes")
 from gui.logging_setup import get_logger, setup_logging
 from gui.services import ServiceError
 from gui.services import unique_corpus_path as _unique_corpus_path
@@ -644,12 +648,20 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def log_message(self, format: str, *args: Any) -> None:
-        # HTTP 访问日志：INFO 级落盘（gui_state/logs/gui.log），不刷控制台。
+        # HTTP 访问日志落盘（gui_state/logs/gui.log），不刷控制台。
         # 凭据类查询参数（auth / handshake / handshake_token）一律脱敏：桌面版把身份
         # 握手令牌交给前端走 `/?handshake=`，SSE 又只能用 `?handshake_token=`，
         # 原样落进 gui.log 就等于把调用凭据写给任何能读到日志的人。
+        #
+        # 2026-11-25：级别从 INFO 降为 DEBUG。实测压测 1900 次请求就写了 195KB
+        # 访问日志；桌面版用户频繁切页/刷新的量级更大，5MB×3 的轮转很快被
+        # 「GET /api/xxx 200」冲掉，真正有价值的告警反而留不住。
+        # 需要排查访问链路时用 NOVEL_LAB_ACCESS_LOG=1 打开。
         line = _mask_sensitive_query(format % args)
-        _log.info("http %s %s", self.address_string(), line)
+        if _ACCESS_LOG_ENABLED:
+            _log.info("http %s %s", self.address_string(), line)
+        else:
+            _log.debug("http %s %s", self.address_string(), line)
 
 
 def main(argv: list[str] | None = None) -> int:

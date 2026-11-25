@@ -308,6 +308,10 @@ class TestAccessLogMasking(unittest.TestCase):
         logger = logging.getLogger("novellab.server")
         cap = _Capturing()
         old_level = logger.level
+        # 2026-11-25：访问日志默认降为 DEBUG（避免把有价值的告警冲掉）。
+        # 本测试要验证脱敏接线，故显式打开开关并降级别到 DEBUG。
+        old_access = server._ACCESS_LOG_ENABLED
+        server._ACCESS_LOG_ENABLED = True
         logger.setLevel(logging.INFO)
         logger.addHandler(cap)
         try:
@@ -315,6 +319,7 @@ class TestAccessLogMasking(unittest.TestCase):
         finally:
             logger.removeHandler(cap)
             logger.setLevel(old_level)
+            server._ACCESS_LOG_ENABLED = old_access
         joined = chr(10).join(cap.messages)
         self.assertIn("auth=***", joined, f"日志里没有脱敏结果：{joined}")
         self.assertNotIn("SECRET", joined, f"令牌明文出现在日志里：{joined}")
