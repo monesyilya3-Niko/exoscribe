@@ -1251,6 +1251,18 @@ def get_status(book_id: str | None = None) -> dict[str, Any]:
                 return {"book_id": None, "status": "idle", "cursor": "", "done": 0, "total": 0}
             book_id = next(reversed(_BOOKS))  # 最近使用的
 
+    # 2026-11-25 实测缺陷：查一本不存在的书时，这里返回 200 + idle + 全空，
+    # 前端会以为「这本书存在、只是还没开始分析」，用户反复刷新也看不出问题。
+    # 同组其它接口（/analyze/start、/book/{id}）对不存在的书都返回 404。
+    # 判定必须走 _books_get（含 SQLite books 表回退 + B9 透明重载），
+    # 不能用 `book_id in _BOOKS`——那是纯进程内 LRU，重启后为空，
+    # 会把已导入的书全部误判成不存在（见 _books_get 文档里的 2026-11-04 事故）。
+    # 另外 load_task 对不存在的书也返回默认骨架（不是 None），所以「有无状态」
+    # 要看 resolve_state_path：只有真存在状态文件才算这本书有记录。
+    if book_id not in _BOOKS and _books_get(book_id) is None:
+        if state_store.resolve_state_path(book_id) is None:
+            raise ServiceError(f"书籍 {book_id} 未导入（请先 import）", 404)
+
     state = state_store.load_task(book_id)
     book = _books_get(book_id)
     total = 0

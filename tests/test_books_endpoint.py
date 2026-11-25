@@ -148,5 +148,59 @@ class TestReportErrorSurface(unittest.TestCase):
         self.assertEqual(out.get("report_error"), "")
 
 
+class TestStatusUnknownBook(unittest.TestCase):
+    """查不存在的书必须 404，不能返回 200+idle（2026-11-25 实测缺陷）。
+
+    旧行为：GET /api/status?book_id=不存在的书 返回 200 + idle + 全空。
+    前端会以为「这本书存在、只是还没开始分析」，用户反复刷新也看不出问题。
+    同组其它接口（/analyze/start、/book/{id}）对不存在的书都返回 404。
+
+    同时必须保住两类合法场景：
+    - 已导入的书（重启后内存 LRU 为空，靠 SQLite 回退仍要能读到）
+    - 只有状态文件、books 表里没有记录的历史数据
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="status_404_")
+        self.addCleanup(self._tmp.cleanup)
+        from tests import _isolation
+        self._iso = _isolation.isolate_paths(Path(self._tmp.name))
+        self._iso.__enter__()
+        self.addCleanup(lambda: self._iso.__exit__(None, None, None))
+        from gui import db
+        db.init_schema()
+        db.apply_migrations()
+        self.addCleanup(db.close)
+
+    def test_unknown_book_raises_404(self):
+        from gui import services
+        from gui.services import ServiceError
+        with self.assertRaises(ServiceError) as ctx:
+            services.get_status("根本不存在的书-deadbeef")
+        self.assertEqual(ctx.exception.code, 404)
+
+    def test_imported_book_still_works(self):
+        from gui import services
+        src = Path(self._tmp.name) / "状态测试书.txt"
+        src.write_text("第1章 开端\n\n" + "正文内容。" * 200, encoding="utf-8")
+        bid = services.import_book(str(src))["book_id"]
+        out = services.get_status(bid)
+        self.assertIn(out["status"], ("idle", "running", "paused", "done"))
+
+    def test_state_only_book_still_works(self):
+        """只有状态文件、books 表无记录的历史数据不能被判成「不存在」。"""
+        from gui import services, state_store
+        bid = "只有状态的旧书"
+        state_store.save_state(state_store.new_state(bid, "旧书"))
+        out = services.get_status(bid)
+        self.assertEqual(out["book_id"], bid)
+
+    def test_empty_book_id_returns_default(self):
+        """不传 book_id 时返回默认/最近的书（不应 404）。"""
+        from gui import services
+        out = services.get_status(None)
+        self.assertIn("status", out)
+
+
 if __name__ == "__main__":
     unittest.main()
