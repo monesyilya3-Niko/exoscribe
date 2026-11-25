@@ -805,5 +805,62 @@ class TestInitialPasswordHandoff(_AdminBase):
         self.assertIn(self.PW, joined, "指引文件写不出来时，日志是唯一还能交付密码的通道")
 
 
+class TestChangePasswordFieldNames(unittest.TestCase):
+    """改密端点必须接受 snake_case 字段名（2026-11-25 实测缺陷）。
+
+    实测：调用方按同组 /api/admin/login 的 username/password 习惯传
+    old_password/new_password 时，两个值都被当成空串，报「新密码至少 8 位」
+    ——密码明明 14 位。错误信息指向完全错误的方向。
+    """
+
+    def test_handler_accepts_snake_case(self):
+        from gui import router
+        captured = {}
+
+        def fake_change(user, old, new, ip):
+            captured.update(user=user, old=old, new=new)
+
+        import gui.admin as admin_mod
+        orig = admin_mod.change_password
+        admin_mod.change_password = fake_change
+        try:
+            router._h_admin_change_password(
+                {"_admin_user": "admin", "_admin_ip": "127.0.0.1"},
+                {"old_password": "OldPass123", "new_password": "NewPass456"},
+            )
+        finally:
+            admin_mod.change_password = orig
+        self.assertEqual(captured["old"], "OldPass123")
+        self.assertEqual(captured["new"], "NewPass456")
+
+    def test_handler_reports_missing_field_clearly(self):
+        from gui import router
+        from gui.services import ServiceError
+        with self.assertRaises(ServiceError) as ctx:
+            router._h_admin_change_password(
+                {"_admin_user": "admin", "_admin_ip": "127.0.0.1"}, {})
+        self.assertIn("oldPassword", str(ctx.exception))
+
+    def test_handler_still_accepts_camel_case(self):
+        from gui import router
+        captured = {}
+
+        def fake_change(user, old, new, ip):
+            captured.update(old=old, new=new)
+
+        import gui.admin as admin_mod
+        orig = admin_mod.change_password
+        admin_mod.change_password = fake_change
+        try:
+            router._h_admin_change_password(
+                {"_admin_user": "admin", "_admin_ip": "127.0.0.1"},
+                {"oldPassword": "A1234567", "newPassword": "B7654321"},
+            )
+        finally:
+            admin_mod.change_password = orig
+        self.assertEqual(captured["old"], "A1234567")
+        self.assertEqual(captured["new"], "B7654321")
+
+
 if __name__ == "__main__":
     unittest.main()

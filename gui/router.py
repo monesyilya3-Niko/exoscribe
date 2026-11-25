@@ -1263,8 +1263,17 @@ def _h_admin_change_password(params: dict[str, Any], body: dict[str, Any]) -> di
     from gui import admin
     user, ip = _admin_ctx(params)
     b = body or {}
-    admin.change_password(user, str(b.get("oldPassword", "")),
-                          str(b.get("newPassword", "")), ip)
+    # 2026-11-25 实测缺陷：这里只认 camelCase 的 oldPassword/newPassword。
+    # 调用方按同组其它端点（如 /api/admin/login 的 username/password）习惯
+    # 传 old_password/new_password 时，两个值都被当成空串，于是报
+    # 「新密码至少 8 位」——密码明明有 14 位，用户完全看不出是字段名错了。
+    # 现在两种写法都接受；两个字段都没给则明确说缺哪个。
+    old_pw = b.get("oldPassword", b.get("old_password"))
+    new_pw = b.get("newPassword", b.get("new_password"))
+    if old_pw is None or new_pw is None:
+        raise ServiceError(
+            "缺少字段 oldPassword/newPassword（也接受 old_password/new_password）", 400)
+    admin.change_password(user, str(old_pw), str(new_pw), ip)
     return ok({"changed": True})
 
 
