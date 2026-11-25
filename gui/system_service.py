@@ -98,6 +98,21 @@ def system_status() -> dict[str, Any]:
     corpus_raw = config.CORPUS_DIR / "raw"
     books = [d.name for d in corpus_raw.iterdir() if d.is_dir()] if corpus_raw.is_dir() else []
 
+    # 2026-11-25：补磁盘剩余空间。旧实现只报「占用了多少」，用户磁盘快满时
+    # 没有任何预警——分析一本大书会产生大量中间产物，写失败时只看到一个
+    # 含糊的 IO 错误。这里给出卷总容量/剩余，并在低于阈值时置 low_space。
+    free_bytes = None
+    total_disk = None
+    try:
+        import shutil as _shutil
+        usage = _shutil.disk_usage(str(config.STATE_ROOT))
+        free_bytes = int(usage.free)
+        total_disk = int(usage.total)
+    except OSError:
+        pass
+    _LOW_SPACE_BYTES = 500 * 1024 * 1024  # 500MB
+    low_space = bool(free_bytes is not None and free_bytes < _LOW_SPACE_BYTES)
+
     return {
         "disk": {
             "assets_bytes": assets_size,
@@ -106,6 +121,9 @@ def system_status() -> dict[str, Any]:
             "novel_bytes": novel_size,
             "db_bytes": db_size,
             "total_bytes": assets_size + reports_size + corpus_size + novel_size + db_size,
+            "free_bytes": free_bytes,
+            "volume_total_bytes": total_disk,
+            "low_space": low_space,
         },
         "counts": {
             "assets": assets_count,

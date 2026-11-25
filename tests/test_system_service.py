@@ -207,5 +207,48 @@ class TestSettings(unittest.TestCase):
         self.assertEqual(r["thresholds"]["consistency_target"], 90)  # default
 
 
+class TestDiskSpaceGuards(unittest.TestCase):
+    """磁盘剩余空间必须可见且分析前要拦（2026-11-25 实测缺口）。
+
+    旧实现只报「占用了多少」，不报「还剩多少」：用户磁盘快满时没有任何预警，
+    分析跑到一半写失败，已花的模型 token 也白费。
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="diskguard_")
+        self.addCleanup(self._tmp.cleanup)
+        from tests import _isolation
+        self._iso = _isolation.isolate_paths(Path(self._tmp.name))
+        self._iso.__enter__()
+        self.addCleanup(lambda: self._iso.__exit__(None, None, None))
+        from gui import db
+        db.init_schema()
+        self.addCleanup(db.close)
+
+    def test_system_status_reports_free_space(self):
+        from gui import system_service
+        disk = system_service.system_status()["disk"]
+        self.assertIn("free_bytes", disk)
+        self.assertIn("low_space", disk)
+        self.assertIsInstance(disk["low_space"], bool)
+
+    def test_analysis_blocked_when_no_space(self):
+        from gui import services
+        from gui.services import ServiceError
+        orig = services._ANALYSIS_MIN_FREE_BYTES
+        services._ANALYSIS_MIN_FREE_BYTES = 10 ** 18
+        try:
+            with self.assertRaises(ServiceError) as ctx:
+                services._ensure_disk_space_for_analysis("x")
+            self.assertEqual(ctx.exception.code, 507)
+            self.assertIn("磁盘剩余空间不足", str(ctx.exception))
+        finally:
+            services._ANALYSIS_MIN_FREE_BYTES = orig
+
+    def test_analysis_allowed_with_normal_space(self):
+        from gui import services
+        services._ensure_disk_space_for_analysis("x")  # 不应抛
+
+
 if __name__ == "__main__":
     unittest.main()

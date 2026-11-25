@@ -619,6 +619,28 @@ def _prune_analysis_archives(book_archive_root: Path) -> None:
             _log.warning("清理旧分析归档失败: %s", stale)
 
 
+#: 分析前置所需的磁盘余量（含中间产物与最终资产）。
+_ANALYSIS_MIN_FREE_BYTES = 200 * 1024 * 1024  # 200MB
+
+
+def _ensure_disk_space_for_analysis(book_id: str) -> None:
+    """分析前检查磁盘余量，不足则明确拒绝（2026-11-25）。
+
+    只做**保守**判断：拿不到磁盘信息时放行（不能因为读不到就拦住用户）。
+    """
+    try:
+        import shutil as _shutil
+        free = _shutil.disk_usage(str(config.STATE_ROOT)).free
+    except OSError:
+        return
+    if free >= _ANALYSIS_MIN_FREE_BYTES:
+        return
+    raise ServiceError(
+        f"磁盘剩余空间不足（{free // (1024 * 1024)} MB），"
+        f"开始分析至少需要 {_ANALYSIS_MIN_FREE_BYTES // (1024 * 1024)} MB。"
+        "请清理磁盘后重试；否则分析会跑到一半失败并浪费模型调用。", 507)
+
+
 def start_analysis(
     book_id: str,
     genre: str,
@@ -640,6 +662,11 @@ def start_analysis(
 
     _require_positive_batch_size(batch_size)
     bs = batch_size or config.batch_size_from_env()
+
+    # 2026-11-25：磁盘几乎写满时直接拒绝，而不是跑到一半失败。
+    # 分析一本大书会产生大量批级资产与状态文件；旧实现没有任何前置检查，
+    # 用户会在中途收到含糊的 IO 错误，已花的模型 token 也打了水漂。
+    _ensure_disk_space_for_analysis(book_id)
 
     # 【修复 M6】「检查 + 建 ctx + 建线程 + 登记 + 启动」必须在一个临界区内完成。
     # 原先分两段加锁且 thread 在锁外赋值，两个并发 start 可同时通过 is_alive 检查
