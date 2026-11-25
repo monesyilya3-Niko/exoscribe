@@ -130,7 +130,6 @@ export default function AdminWorkbench() {
         void refreshAdmin?.()
       }}
       forceChangePw={forceChangePw}
-      clearForceChangePw={() => setForceChangePw(false)}
     />
   )
 }
@@ -221,11 +220,10 @@ function LoginForm({ onDone }: { onDone: (mustChange: boolean) => void }) {
 // 管理面板
 // ---------------------------------------------------------------------------
 
-function AdminPanels({ username, onLogout, forceChangePw, clearForceChangePw }: {
+function AdminPanels({ username, onLogout, forceChangePw }: {
   username: string
   onLogout: () => void
   forceChangePw: boolean
-  clearForceChangePw: () => void
 }) {
   const { t } = useI18n()
   // 首次登录强制改密：锁定在安全设置页，其他 Tab 禁用
@@ -261,7 +259,7 @@ function AdminPanels({ username, onLogout, forceChangePw, clearForceChangePw }: 
         {tab === 2 && <AssetsPanel />}
         {tab === 3 && <AuditPanel />}
         {tab === 4 && <SessionsPanel />}
-        {tab === 5 && <SecurityPanel onLogout={onLogout} onPasswordChanged={clearForceChangePw} />}
+        {tab === 5 && <SecurityPanel onLogout={onLogout} />}
       </Box>
     </Box>
   )
@@ -832,9 +830,8 @@ function SessionsPanel() {
 // 安全设置
 // ---------------------------------------------------------------------------
 
-function SecurityPanel({ onLogout, onPasswordChanged }: {
+function SecurityPanel({ onLogout }: {
   onLogout: () => void
-  onPasswordChanged?: () => void
 }) {
   const { t } = useI18n()
   const [oldPw, setOldPw] = useState('')
@@ -861,9 +858,12 @@ function SecurityPanel({ onLogout, onPasswordChanged }: {
       await adminApi.changePassword(oldPw, newPw)
       setOk(t('admin_sec_success', '密码已修改，历史会话已吊销，请重新登录。'))
       setOldPw(''); setNewPw(''); setNewPw2('')
-      onPasswordChanged?.()
       if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current)
-      logoutTimerRef.current = setTimeout(onLogout, 1500)
+      // 2026-11-25 实测缺陷：原来先调 onPasswordChanged（= 解除强制改密），
+      // 1.5 秒后才 onLogout。这段窗口里 5 个页签已重新可点，但后端会话
+      // 已在改密时被吊销——用户点任何页签都会 401。管理后台应当改完就立刻
+      // 退出回登录页，不给这段"看起来能用、点了全报错"的窗口。
+      logoutTimerRef.current = setTimeout(onLogout, 800)
     } catch (e) {
       if (e instanceof ApiError && e.code === 401) {
         // 会话被吊销属于正常流程
