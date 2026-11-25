@@ -191,5 +191,49 @@ class TestPipelineDoesNotWriteReports(unittest.TestCase):
                          f"pipeline 仍在写报告文件: {offenders}")
 
 
+class TestReportNotAnalyzedMessage(unittest.TestCase):
+    """未拆书就生成报告时，提示要点明「还没有拆书产物」而不是「0 字」。
+
+    2026-11-25 实测：导入一本书后直接点「生成报告」（还没跑拆书），旧提示
+    是「拆书报告 0 字 + 笔法分析 0 字 = 合计 0 字 < 硬门槛 10000 字」——
+    看起来像报告功能坏了，完全没提真正原因。
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="report_nomsg_")
+        self.addCleanup(self._tmp.cleanup)
+        self._iso = _isolation.isolate_paths(Path(self._tmp.name))
+        self._iso.__enter__()
+        self.addCleanup(lambda: self._iso.__exit__(None, None, None))
+        self.events: list[dict] = []
+        adapter = services.engine_adapter
+        self._orig = {
+            "load": services._load_assembled_card,
+            "build": adapter.build_report,
+            "craft": adapter.render_craft_report,
+            "publish": services.broker.publish,
+        }
+        services._load_assembled_card = lambda book_id, card_type: {}
+        adapter.build_report = lambda *a, **k: ""
+        adapter.render_craft_report = lambda *a, **k: ""
+        services.broker.publish = lambda ev: self.events.append(ev)
+
+        def _restore():
+            services._load_assembled_card = self._orig["load"]
+            adapter.build_report = self._orig["build"]
+            adapter.render_craft_report = self._orig["craft"]
+            services.broker.publish = self._orig["publish"]
+
+        self.addCleanup(_restore)
+        self.addCleanup(db.close)
+
+    def test_message_points_to_analysis_step(self):
+        services._generate_reports("book_never_analyzed", {"title": "测试书"})
+        msg = next(e["message"] for e in self.events if e.get("status") == "report_error")
+        self.assertIn("拆书产物", msg, f"未点明缺拆书产物: {msg}")
+        self.assertIn("一键分析", msg, f"未指引下一步操作: {msg}")
+        self.assertNotIn("铁律二", msg, f"零产物场景不该用铁律二措辞: {msg}")
+
+
 if __name__ == "__main__":
     sys.exit(unittest.main(verbosity=2))
