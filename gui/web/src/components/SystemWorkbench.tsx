@@ -109,7 +109,10 @@ function SystemStatusPanel() {
   if (error) return <Alert severity="error">{error}</Alert>
   if (!status) return null
 
-  const disk = status.disk as Record<string, number>
+  // free_bytes / low_space 是 2026-11-25 新增的混合类型字段（数值 + 布尔），
+  // 故这里用 unknown 记录，取值时逐个收窄。
+  const disk = status.disk as Record<string, unknown>
+  const diskNum = (k: string) => Number(disk[k] ?? 0)
   const counts = status.counts as Record<string, unknown>
   const model = status.model as Record<string, unknown>
   const paths = status.paths as Record<string, string>
@@ -129,9 +132,24 @@ function SystemStatusPanel() {
 
       <Paper sx={{ p: 2, mb: 2 }}>
         <Typography variant="subtitle2" gutterBottom>{t('system_disk_title')}</Typography>
-        <Typography variant="body2">{t('system_disk_assets')}{fmtSize(Number(disk.assetsBytes ?? 0))} | {t('system_disk_reports')}{fmtSize(Number(disk.reportsBytes ?? 0))}</Typography>
-        <Typography variant="body2">{t('system_disk_corpus')}{fmtSize(Number(disk.corpusBytes ?? 0))} | {t('system_disk_novel')}{fmtSize(Number(disk.novelBytes ?? 0))}</Typography>
-        <Typography variant="body2">{t('system_disk_db')}{fmtSize(Number(disk.dbBytes ?? 0))} | {t('system_disk_total')}{fmtSize(Number(disk.totalBytes ?? 0))}</Typography>
+        <Typography variant="body2">{t('system_disk_assets')}{fmtSize(diskNum('assets_bytes'))} | {t('system_disk_reports')}{fmtSize(diskNum('reports_bytes'))}</Typography>
+        <Typography variant="body2">{t('system_disk_corpus')}{fmtSize(diskNum('corpus_bytes'))} | {t('system_disk_novel')}{fmtSize(diskNum('novel_bytes'))}</Typography>
+        <Typography variant="body2">{t('system_disk_db')}{fmtSize(diskNum('db_bytes'))} | {t('system_disk_total')}{fmtSize(diskNum('total_bytes'))}</Typography>
+        {/* 2026-11-25：补剩余空间。旧界面只显示「占用了多少」，用户磁盘快满时
+            没有任何预警，分析一本大书会跑到一半写失败。 */}
+        {disk.freeBytes != null && (
+          <Typography variant="body2" sx={{ mt: 0.5 }}>
+            {t('system_disk_free', '剩余可用：')}{fmtSize(diskNum('freeBytes'))}
+            {disk.volumeTotalBytes != null && (
+              <> {t('system_disk_volume', '（卷总容量')}{fmtSize(diskNum('volumeTotalBytes'))}）</>
+            )}
+          </Typography>
+        )}
+        {disk.lowSpace === true && (
+          <Alert severity="warning" sx={{ mt: 1 }}>
+            {t('system_disk_low_warning', '磁盘剩余空间不足 500MB，分析大书或导出可能失败，请及时清理。')}
+          </Alert>
+        )}
       </Paper>
 
       <Paper sx={{ p: 2, mb: 2 }}>
