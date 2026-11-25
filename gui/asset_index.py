@@ -909,12 +909,42 @@ class AssetIndex:
         return len(self._query_kind("report", None, None))
 
     def count_by_kind(self) -> dict[str, int]:
-        """按 kind 计数（SQLite GROUP BY，空则回退扫描计数）。"""
+        """按 kind 计数（SQLite GROUP BY，空则回退扫描计数）。
+
+        2026-11-25 实测缺陷：SQLite 记录的是**上次同步时**的状态。用户在
+        资源管理器里手动删掉 ``assets/*.json``（或同步失败）后，这里仍按
+        库里的旧行数报数，而 ``scan()`` 实时扫磁盘——两套口径分叉，UI 显示
+        的资产数比实际多。现在按库里登记的文件逐个做存在性校验再计数。
+        """
         if self._db_ready():
             counts = db.count_by_kind()
             # 合并 report/book 计数（兼容阶段一 overview）。
             counts["report"] = self._report_total()
             counts["book"] = len(db.get_books())
+            # 校正：只统计磁盘上确实存在的资产文件。
+            try:
+                rows = db.list_asset_rows()
+                present = {}
+                for r in rows:
+                    kind = r.get("kind")
+                    if kind in ("report", "book"):
+                        continue
+                    path = r.get("path")
+                    try:
+                        fp = migrate.resolve_rel_path(str(path))
+                        if not fp.is_file():
+                            continue
+                    except (OSError, ValueError):
+                        continue
+                    present[kind] = present.get(kind, 0) + 1
+                for kind in list(counts):
+                    if kind in ("report", "book"):
+                        continue
+                    counts[kind] = present.get(kind, 0)
+                    if counts[kind] == 0:
+                        counts.pop(kind, None)
+            except (OSError, ValueError):
+                pass
             return counts
         return dict(self.scan()["counts"])
 

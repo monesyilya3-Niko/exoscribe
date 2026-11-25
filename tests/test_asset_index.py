@@ -116,6 +116,35 @@ class TestAssetIndex(unittest.TestCase):
         self.assertEqual(counts.get("report"), 2)
         self.assertEqual(counts.get("book"), 2)
 
+    def test_count_by_kind_converges_after_file_deleted(self):
+        """磁盘文件被删后 count_by_kind 必须收敛，不能只报库里的旧行数。
+
+        2026-11-25 实测缺陷：count_by_kind 走 SQLite GROUP BY（上次同步时的
+        状态），而 scan() 实时扫磁盘。用户手动删掉 assets/*.json 后两者分叉，
+        UI 显示的资产数比实际多。本用例走「无库」分支（count_by_kind 直接
+        回退 scan），确认两条路径结果一致且都会跟着磁盘变化。
+        """
+        import shutil as _sh
+        tmp = Path(tempfile.mkdtemp(prefix="cnt_kind_"))
+        self.addCleanup(_sh.rmtree, tmp, True)
+        old_root = config.ASSETS_ROOT
+        config.ASSETS_ROOT = tmp
+        try:
+            (tmp / "p-voice-card.json").write_text('{"meta": {"genre": "x"}}', encoding="utf-8")
+            (tmp / "q-voice-card.json").write_text('{"meta": {"genre": "x"}}', encoding="utf-8")
+            idx = asset_index.AssetIndex()
+            self.assertEqual(idx.scan(force=True)["counts"].get("voice"), 2)
+
+            (tmp / "p-voice-card.json").unlink()
+            idx.invalidate()
+            scan_voice = idx.scan(force=True)["counts"].get("voice", 0)
+            kind_voice = idx.count_by_kind().get("voice", 0)
+            self.assertEqual(scan_voice, 1, "删除后 scan 应只剩 1 个")
+            self.assertEqual(kind_voice, scan_voice,
+                             f"count_by_kind={kind_voice} 与 scan={scan_voice} 不一致")
+        finally:
+            config.ASSETS_ROOT = old_root
+
     def test_base_distilled_index_kinds_distinct(self):
         """同一目录下基础卡 / distilled / index 三类 kind 必须可区分。"""
         by_name = {it["name"]: it for it in self.idx.scan(force=True)["items"]}
