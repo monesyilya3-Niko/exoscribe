@@ -101,5 +101,30 @@ class TestImportReportsSkipped(unittest.TestCase):
         self.assertEqual(r["skipped_empty_chapters"], 0)
 
 
+
+
+class TestBookTitleGuessing(unittest.TestCase):
+    """导入书名不能一律取文件名（2026-11-25 实测缺陷）。
+
+    实测事故：整本合集文件名像 ``全书合集_完整精修版_v6_20261023.txt``，
+    导入后书名与资产/报告/导出文件名全是这串字符串，用户完全认不出是哪本书。
+    """
+
+    def test_title_from_book_title_marks(self):
+        from gui import services
+        self.assertEqual(services._guess_book_title("《凡人修仙传》\n作者：忘语\n第1章"), "凡人修仙传")
+        self.assertEqual(services._guess_book_title("凡人修仙传\n作者：忘语\n第1章"), "凡人修仙传")
+
+    def test_real_merged_corpus_title(self):
+        from gui import services
+        text = "《暮冬念春》（全一册·全137章·投稿精修版 v6）\n作者：某创作组\n第001章 暮冬未尽时\n"
+        self.assertEqual(services._guess_book_title(text), "暮冬念春")
+
+    def test_no_marker_falls_back_to_empty(self):
+        """没有书名标记时必须返回空串，让调用方回落到文件名，而不是瞎猜。"""
+        from gui import services
+        self.assertEqual(services._guess_book_title("第1章 开始时\n正文正文正文"), "")
+
+
 if __name__ == "__main__":
     unittest.main()

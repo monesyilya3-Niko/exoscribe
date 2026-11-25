@@ -352,6 +352,33 @@ def _secure_read_text(path: str) -> str:
     )
 
 
+def _guess_book_title(text: str) -> str:
+    """从正文开头猜书名（用于导入时的显示名与 book_id）。
+
+    2026-11-25 实测：用户把整本稿合并成 ``全书合集_完整精修版_v6_20261023.txt``
+    这类文件名，导入后书名就叫「全书合集_完整精修版_v6_20261023」——
+    资产库、报告、导出文件名全是这串乱码似的字符串。
+
+    只在前若干行里找**明确的书名标记**，找不到就用文件名，不猜。
+    认的形式：
+      - ``《书名》``（中文书名号，单独成行或以「作者/著」结尾）
+      - 首行短句 + 下一行以「作者」「著」开头
+    """
+    lines = [ln.strip() for ln in str(text or "").splitlines()[:12] if ln.strip()]
+    if not lines:
+        return ""
+    first = lines[0]
+    m = re.search(r"《([^》]{1,40})》", first)
+    if m:
+        return m.group(1).strip()
+    # 第一个非空行很短、且下一行像署名 → 这一行就是书名
+    if len(first) <= 30 and len(lines) >= 2:
+        nxt = lines[1]
+        if re.match(r"^\s*(作者|著者|著|Author)\s*[:：]", nxt, re.IGNORECASE):
+            return re.sub(r"^[《\s]+|[》\s]+$", "", first)
+    return ""
+
+
 def import_book(path: str, batch_size: int | None = None) -> dict[str, Any]:
     """读 txt → 切章 → 切批 → 生成 book_id → 建状态文件 → 返回 Book。
 
@@ -372,7 +399,7 @@ def import_book(path: str, batch_size: int | None = None) -> dict[str, Any]:
 
     _require_positive_batch_size(batch_size)
     bs = batch_size or config.batch_size_from_env()
-    title = src.stem
+    title = _guess_book_title(text) or src.stem
     # 2026-11-04：book_id 生成规则已从「原始路径 md5」改为「规范化路径 md5」
     # （修正同一文件换写法就变成新书的问题）。为了让**规则变更前已导入**的书
     # 仍能被找回，这里做一次兼容：新 id 没有状态文件、但旧规则 id 有时，沿用旧 id。
@@ -1816,6 +1843,43 @@ def get_report(report_id: str) -> dict[str, Any]:
     return {"id": report_id, "name": detail["name"], "markdown": detail["markdown"]}
 
 
+def _book_has_analysis_evidence(book_id: str, title: str | None = None) -> bool:
+    """本书是否真的跑过拆书（决定能不能回退到「裸书名」资产命名空间）。
+
+    GUI 用 ``<书名>-<hash>``，CLI 用裸书名 ``<书名>``。CLI 拆完的书，GUI 导入后
+    要能看到结果，所以需要这条回退。
+
+    但**光有同名资产卡不算证据**——仓库内置了 138 张资产卡（精选库作品，
+    例如 ``暮冬念春-voice-card.json``）。用户导入一本恰好同名的稿子时，
+    只看「卡在不在」就会把别人的分析结果当成本书结果（2026-11-25 实测：
+    导入未拆的《暮冬念春》，结果页与报告显示 18K 字成品分析，数据与本书无关）。
+
+    因此回退证据只认**这本书专属的中间产物**：
+      - ``corpus/raw/<名>/pass*.json``（CLI 拆书原始产物）
+      - ``corpus/sampled/<名>/slices.json``（采样切片）
+      - 状态里存在 status=='success' 的批次（GUI 自己拆过）
+
+    判不准返回 False：宁可显示「尚未分析」，也不能伪造他人数据。
+    """
+    candidates = [book_id]
+    if title and title != book_id:
+        candidates.append(title)
+    try:
+        for name in candidates:
+            raw_dir = config.CORPUS_DIR / "raw" / name
+            if raw_dir.is_dir() and any(raw_dir.glob("pass*.json")):
+                return True
+            sampled = config.CORPUS_DIR / "sampled" / name / "slices.json"
+            if sampled.is_file():
+                return True
+        states = (state_store.load_state(book_id) or {}).get("chapter_states") or {}
+        return any(
+            isinstance(v, dict) and v.get("status") == "success"
+            for v in states.values())
+    except (OSError, ValueError):
+        return False
+
+
 def _load_assembled_card(book_id: str, card_type: str) -> dict[str, Any]:
     """从 assets/{book_id}/ 或 assets/ 根目录定位**单书基础组装卡**。
 
@@ -1842,9 +1906,17 @@ def _load_assembled_card(book_id: str, card_type: str) -> dict[str, Any]:
     # 纯书名 ``我的书-voice-card.json``。两套命名空间并存，导致 GUI 导入一本
     # CLI 已经拆完的书后，结果页资产全空——不是没拆，是名字对不上。
     # 回退时用 book_id 去掉末尾 ``-{8位hex}`` 得到书名。
+    #
+    # 2026-11-25 实测缺陷：这条回退会把**别人的书**当成你的结果。用户导入一本
+    # 叫《暮冬念春》的稿子（尚未拆书），系统回退到仓库内置的
+    # ``暮冬念春-voice-card.json``（精选库里另一部作品的人工整理资产），
+    # 于是结果页与「生成报告」都显示 18K 字成品分析——数据看着像真的，
+    # 实际与用户这本稿子毫无关系，用户还无法分辨。
+    # 现在：回退仅在**本书确实已分析过**时才启用（有 raw pass 产物、批级资产
+    # 或成功批次状态）。新导入但未拆的书一律返回空，宁缺勿假。
     names = [f"{book_id}-{suffix}.json"]
     m = re.match(r"^(?P<title>.+)-[0-9a-f]{8}$", book_id)
-    if m:
+    if m and _book_has_analysis_evidence(book_id, m.group("title")):
         names.append(f"{m.group('title')}-{suffix}.json")
     # 优先 assets/{book_id}/ 子目录，其次 assets/ 根目录。
     for d in (config.ASSETS_ROOT / book_id, config.ASSETS_ROOT):

@@ -1045,10 +1045,20 @@ def _h_check_compliance(_params: dict[str, Any], body: dict[str, Any]) -> dict[s
 def _h_format_chapter(_params: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
     from gui import platform_service
     b = body or {}
+    # 2026-11-25：字段名与同组的 /platform/check、/platform/diagnose 统一
+    # （那两个用 chapter_text / chapter_title）。旧实现只认 title / content，
+    # 调用方按文档习惯传 chapter_text 时正文被静默丢弃——返回 200 与
+    # 只有标题的空壳稿，一个字都不报错，最坏会直接贴给编辑。
+    title = b.get("chapter_title", b.get("title", ""))
+    content = b.get("chapter_text", b.get("content", ""))
+    if not isinstance(content, str) or not content.strip():
+        raise ServiceError(
+            "chapter_text 不能为空（也接受 content 作为别名）；"
+            "只传 title 会产出没有正文的空章节", 400)
     return ok(platform_service.format_chapter(
         b.get("platform_id", ""),
         _safe_chapter_no(b.get("chapter_num"), "chapter_num"),
-        b.get("title", ""), b.get("content", "")))
+        title, content))
 
 
 def _h_export_book(_params: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:

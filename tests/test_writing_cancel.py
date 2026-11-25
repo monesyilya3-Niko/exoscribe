@@ -139,5 +139,34 @@ class TestWritingTaskCancel(unittest.TestCase):
             handler({"task_id": ""}, {})
 
 
+class TestStripGeneratedHeading(unittest.TestCase):
+    """模型自写的章节标题行必须在落盘前剥掉（2026-11-25 实测缺陷）。
+
+    写作 prompt 只说「请写第 N 章」，模型普遍把 ``## 第二章`` 当首行写出，
+    落盘后正文开头带标题，编辑器与外部章号重复，用户得手动删。
+    """
+
+    def test_strips_common_heading_forms(self):
+        from gui.writing_service import _strip_generated_heading as f
+        nl = chr(10)
+        self.assertEqual(f("## 第二章" + nl + nl + "腊月的风。", 2), "腊月的风。")
+        self.assertEqual(f("第2章 雪夜" + nl + "正文。", 2), "正文。")
+        self.assertEqual(f("第二章" + nl + "正文。", 2), "正文。")
+        self.assertEqual(f(nl + nl + "# 第 12 回 归途" + nl + "正文。", 12), "正文。")
+        self.assertEqual(f("Chapter 3" + nl + "Text.", 3), "Text.")
+
+    def test_keeps_body_mentions(self):
+        from gui.writing_service import _strip_generated_heading as f
+        nl = chr(10)
+        src = "腊月的风从巷口灌进来。" + nl + "第二章的感觉又回来了。"
+        self.assertEqual(f(src, 2), src)
+        self.assertEqual(f("他想起第二章说过的话。", 2), "他想起第二章说过的话。")
+
+    def test_only_heading_left_keeps_original(self):
+        """只有一行标题、没有正文时不能剥成空串（那是数据丢失）。"""
+        from gui.writing_service import _strip_generated_heading as f
+        self.assertEqual(f("第二章", 2), "第二章")
+
+
 if __name__ == "__main__":
     unittest.main()

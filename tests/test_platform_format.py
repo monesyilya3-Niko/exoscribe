@@ -344,5 +344,45 @@ class TestDiagnoseChapter(unittest.TestCase):
         self.assertIn("Enjoy!", resp_rr["data"]["formatted"])
 
 
+
+
+class TestFormatHandlerFieldContract(unittest.TestCase):
+    """``/api/platform/format`` 必须与同组 /check、/diagnose 字段一致（2026-11-25）。
+
+    实测事故：/check 与 /diagnose 用 ``chapter_text``，只有 /format 用
+    ``content``。调用方按文档习惯传 chapter_text 时，正文被静默丢弃，
+    返回 200 与只有标题的空壳稿——一个字都不报错，最坏会直接贴给编辑。
+    """
+
+    def setUp(self):
+        from gui import router
+        self.router = router
+
+    def test_accepts_chapter_text_like_siblings(self):
+        handler = self.router._h_format_chapter
+        out = handler({}, {"platform_id": "fanqie", "chapter_num": 1,
+                           "chapter_title": "暮冬未尽时",
+                           "chapter_text": "正文内容。" * 50})
+        data = out["data"]
+        self.assertGreater(data["content_char_count"], 0)
+        self.assertIn("正文内容", data["full_chapter"])
+        self.assertEqual(data["formatted_title"], "第1章 暮冬未尽时")
+
+    def test_still_accepts_legacy_content_field(self):
+        handler = self.router._h_format_chapter
+        out = handler({}, {"platform_id": "fanqie", "chapter_num": 2,
+                           "title": "夜袭", "content": "旧字段正文。" * 20})
+        self.assertIn("旧字段正文", out["data"]["full_chapter"])
+
+    def test_empty_body_rejected_not_silently_empty(self):
+        from gui.services import ServiceError
+        handler = self.router._h_format_chapter
+        with self.assertRaises(ServiceError) as ctx:
+            handler({}, {"platform_id": "fanqie", "chapter_num": 1,
+                         "chapter_title": "只有标题"})
+        self.assertEqual(ctx.exception.code, 400)
+        self.assertIn("chapter_text", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

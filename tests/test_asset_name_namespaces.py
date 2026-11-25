@@ -51,11 +51,23 @@ class TestAssetNameNamespaces(unittest.TestCase):
             encoding="utf-8")
 
     def test_falls_back_to_bare_title(self):
-        """只有 CLI 的裸书名资产时，GUI 也要能读到。"""
-        from gui import services
+        """CLI 真拆过的书（有 raw pass 产物）配裸书名资产时，GUI 要能读到。"""
+        from gui import config, services
+        raw = config.CORPUS_DIR / "raw" / "命名测试书"
+        raw.mkdir(parents=True, exist_ok=True)
+        (raw / "pass1_structure.json").write_text("{}", encoding="utf-8")
         self._write_card("命名测试书-voice-card.json", "CLI 写的")
         got = services._load_assembled_card("命名测试书-abcdef12", "voice")
         self.assertEqual((got.get("narration") or {}).get("pov"), "CLI 写的")
+
+    def test_未分析的同名书不得借用内置资产(self):
+        """2026-11-25 实测：导入未拆的《暮冬念春》时，不得把仓库内置的
+        同名精选资产当成本书分析结果（结果页显示 18K 字成品分析，与本书无关）。
+        """
+        from gui import services
+        self._write_card("陌生书名-voice-card.json", "别人的资产")
+        got = services._load_assembled_card("陌生书名-abcdef12", "voice")
+        self.assertEqual(got, {})
 
     def test_prefers_hashed_name_when_both_exist(self):
         """两者都存在时优先 GUI 自己的（带 hash）。"""

@@ -86,6 +86,22 @@ def _is_no_space_title(line: str) -> bool:
     return not any(ch in s for ch in "。！？；…")
 
 
+def _clean_title(raw: str) -> str:
+    """规范章节标题：去掉 Markdown 标记与首尾全角空格。
+
+    2026-11-25 实测：``# 第001章　暮冬未尽时`` 被原样当作标题存进状态与
+    章节列表，界面与导出里就带着 ``#`` 和全角空格（U+3000）——
+    ``第001章　暮冬未尽时`` 里的宽空格还会让字数统计与标题匹配出错。
+    这里只做**展示口径**的规范化，不改正文。
+    """
+    s = str(raw or "")
+    # 去掉行首 Markdown 标题标记（#、## …）与紧随的空格
+    s = re.sub(r"^\s*#{1,6}\s*", "", s)
+    # 全角空格 / 不间断空格 → 普通空格，再压缩连续空白
+    s = s.replace("　", " ").replace(" ", " ")
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def split_chapters_all(text):
     """切章但**保留空章**（正文为空也返回），返回全部 (标题, 正文)。
 
@@ -98,12 +114,12 @@ def split_chapters_all(text):
     for ln in text.splitlines():
         if CHAPTER_RE.match(ln) or _is_no_space_title(ln):
             if cur_body or cur_title != "（无标题开头）":
-                chapters.append((cur_title.strip(), "\n".join(cur_body).strip()))
+                chapters.append((_clean_title(cur_title), "\n".join(cur_body).strip()))
             cur_title, cur_body = ln.strip(), []
         else:
             cur_body.append(ln)
     if cur_body:
-        chapters.append((cur_title.strip(), "\n".join(cur_body).strip()))
+        chapters.append((_clean_title(cur_title), "\n".join(cur_body).strip()))
     return chapters
 
 

@@ -350,5 +350,31 @@ class TestSamplerBuildSlicesAndCli(unittest.TestCase):
         self.assertTrue((out_dir / "manifest.json").is_file())
 
 
+
+
+class TestTitleNormalization(unittest.TestCase):
+    """章节标题必须去掉 Markdown 标记与全角空格（2026-11-25 实测缺陷）。
+
+    实测事故：用户用 Markdown 整理的整本合集，标题写作
+    ``# 第001章　暮冬未尽时``，导入后章节列表与导出稿里就带着 ``#`` 和
+    全角空格 U+3000，界面显示与标题匹配都受影响。
+    """
+
+    def test_markdown_prefix_and_ideographic_space_stripped(self):
+        text = "# 第001章　暮冬未尽时\n正文一。\n## 第002章　没听完的歌\n正文二。\n"
+        chaps = sampler.split_chapters(text)
+        self.assertEqual(chaps[0][0], "第001章 暮冬未尽时")
+        self.assertEqual(chaps[1][0], "第002章 没听完的歌")
+        for title, _ in chaps:
+            self.assertNotIn("#", title)
+            self.assertNotIn("　", title)
+
+    def test_plain_titles_unchanged(self):
+        text = "第1章 初入江湖\n正文。\n第2章 狭路相逢\n正文二。\n"
+        chaps = sampler.split_chapters(text)
+        self.assertEqual(chaps[0][0], "第1章 初入江湖")
+        self.assertEqual(chaps[1][0], "第2章 狭路相逢")
+
+
 if __name__ == "__main__":
     sys.exit(unittest.main())

@@ -1024,6 +1024,12 @@ def _run_generate(task_id: str, voice_data: dict, system: str, req: dict) -> Non
         best_content = None
         best_cons = 0.0
         best_qc = 0
+        # 2026-11-25 实测缺陷：写作链路写死 max_tokens=6000。推理型模型
+        # （deepseek-4.1-flash 等）会把 6000 全烧在 thinking 上，正文一个字
+        # 都留不下 → 返回空正文 → 整个写作任务直接失败。
+        # 现在按「目标字数」推算正文所需 token，再为推理留一倍余量，
+        # 下限 8192。llm_client 仍会按模型上下文窗口再收紧一次。
+        write_tokens = max(8192, int(req["words"] * 2.5) + 4096)
 
         for attempt in range(1, max_attempts + 1):
             with _WRITING_LOCK:
@@ -1044,7 +1050,7 @@ def _run_generate(task_id: str, voice_data: dict, system: str, req: dict) -> Non
             })
 
             r = engine_adapter.llm_chat(user=user, system=system, task="writing",
-                                        max_tokens=6000, temperature=0.8)
+                                        max_tokens=write_tokens, temperature=0.8)
             with _WRITING_LOCK:
                 cancelled = _mark_cancelled_locked(task_id)
             if cancelled:
@@ -1124,13 +1130,15 @@ def _run_generate(task_id: str, voice_data: dict, system: str, req: dict) -> Non
             else:
                 old_words = writing_extra.get_chapter_words(project, chapter_no)
                 is_new = old_words is None
-                chapter_path = engine_adapter.save_chapter(str(novel_dir), chapter_no, best_content or "")
+                # 2026-11-25：剥掉模型自写的标题行，正文只留内容（外部已按章号命名）。
+                final_content = _strip_generated_heading(best_content or "", chapter_no)
+                chapter_path = engine_adapter.save_chapter(str(novel_dir), chapter_no, final_content)
                 # v2.0.2：码字统计（失败不阻断：统计表异常不得让已落盘的章节任务卡住）；
                 # 重复生成同一章节记增量，不重复累加章节数
                 try:
                     writing_extra.record_words(
                         project,
-                        writing_extra.count_words(best_content or "") - (old_words or 0),
+                        writing_extra.count_words(final_content) - (old_words or 0),
                         chapters=1 if is_new else 0,
                     )
                 except Exception:
@@ -1172,6 +1180,10 @@ def _run_generate(task_id: str, voice_data: dict, system: str, req: dict) -> Non
         with _WRITING_LOCK:
             _WRITING_TASKS[task_id]["status"] = "error"
             _WRITING_TASKS[task_id]["error"] = str(exc)
+            # 2026-11-25：旧实现只写 error/status，message 仍停留在上一次的
+            # 「第N稿生成中」。前端顶栏读 message，于是任务已经失败、界面还
+            # 显示「生成中」，用户永远等不到结果。
+            _WRITING_TASKS[task_id]["message"] = "生成失败"
             _WRITING_TASKS[task_id]["prompt"] = system
             _WRITING_TASKS[task_id]["guide_markdown"] = guide
             if guide_rel:
@@ -1180,6 +1192,35 @@ def _run_generate(task_id: str, voice_data: dict, system: str, req: dict) -> Non
             "task_type": "writing", "task_id": task_id,
             "phase": "error", "error": str(exc),
         })
+
+
+def _strip_generated_heading(content: str, chapter_no: int) -> str:
+    """剥掉模型自写的章节标题行（2026-11-25 实测缺陷）。
+
+    写作 prompt 只说「请写第 N 章」，没禁止模型输出标题；模型普遍会写
+    ``## 第二章`` 或 ``第2章 雪夜`` 当首行，于是落盘的 chapter-NNN.txt
+    正文开头带着标题，编辑器里与外部章号重复，用户得手动删。
+
+    只剥**首行确实是章节标题**的情况，正文里同样形式的句子不动：
+    首行必须匹配「第N章/回/节/卷·Chapter N」且不超过 40 字、不含句末标点。
+    """
+    if not content:
+        return content
+    lines = content.split("\n")
+    idx = 0
+    while idx < len(lines) and not lines[idx].strip():
+        idx += 1
+    if idx >= len(lines):
+        return content
+    first = lines[idx].strip()
+    body = re.sub(r"^#{1,6}\s*", "", first).strip()
+    if not (len(body) <= 40 and not any(ch in body for ch in "。！？；…")):
+        return content
+    if not re.match(r"^(?:#{1,6}\s*)?(?:第\s*[0-9一二三四五六七八九十百千零两]+\s*[章回节卷]"
+                    r"|(?:Chapter|CHAPTER)\s*\d+)", body):
+        return content
+    rest = "\n".join(lines[idx + 1:]).lstrip("\n")
+    return rest if rest.strip() else content
 
 
 def _build_rewrite_user(prev_user: str, req: dict, score: float, target: int,
