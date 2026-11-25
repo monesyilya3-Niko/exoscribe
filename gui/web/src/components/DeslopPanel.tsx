@@ -135,8 +135,12 @@ export default function DeslopPanel() {
       </Box>
 
       <InlineGuide
-        what="检测 AI 痕迹，揪出「AI 腔」套话并给出降噪改写建议"
-        steps={['粘贴待检正文', '选择语言模式（自动 / 中文 / 英文）', '点击诊断，查看评分与逐条优化建议']}
+        what={t('deslop_guide_what', '检测 AI 痕迹，揪出「AI 腔」套话并给出降噪改写建议')}
+        steps={[
+          t('deslop_guide_step1', '粘贴待检正文'),
+          t('deslop_guide_step2', '选择语言模式（自动 / 中文 / 英文）'),
+          t('deslop_guide_step3', '点击诊断，查看评分与逐条优化建议'),
+        ]}
       />
 
       {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
