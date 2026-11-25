@@ -38,10 +38,13 @@ class AdminReadError(RuntimeError):
     """admin.json 读取持续失败（瞬时 OSError 重试后仍失败）。"""
 from typing import Any
 
+# 2026-11-25 实测缺陷：这里原本硬编码 "1.1.2"，而版本号单一真相源是
+# gui/__init__.py::__version__（当前 1.3.1）。管理后台仪表盘因此一直显示
+# 落后好几个版本的版本号，用户拿它去查问题/报 bug 会指错方向。
+# 改为直接引用单一真相源，不再维护第二份。
+from gui import __version__ as VERSION
 from gui import config
 from gui.services import ServiceError
-
-VERSION = "1.1.2"
 
 ADMIN_FILE_NAME = "admin.json"
 AUDIT_FILE_NAME = "admin_audit.jsonl"

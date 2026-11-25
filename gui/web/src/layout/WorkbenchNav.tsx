@@ -7,7 +7,6 @@ import ListItemText from '@mui/material/ListItemText'
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 import Divider from '@mui/material/Divider'
-import Collapse from '@mui/material/Collapse'
 import HomeIcon from '@mui/icons-material/Home'
 import InsightsIcon from '@mui/icons-material/Insights'
 import EditNoteIcon from '@mui/icons-material/EditNote'
@@ -216,11 +215,17 @@ export default function WorkbenchNav({ active, onChange, mode = 'advanced', isAd
                 />
                 {moreOpen ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
               </ListItemButton>
-              {moreOpen && <Collapse in={moreOpen} timeout={0} unmountOnExit>
+              {/* 2026-11-25 实测缺陷：这里原来是 {moreOpen && <Collapse in={moreOpen}
+                  timeout={0} unmountOnExit>}。条件渲染已让内容按需挂载，再套一层
+                  Collapse 反而让 MUI 的高度测量失效——实测展开后 Collapse 根节点
+                  只有 29px，内部列表 105px 溢出 (overflow:visible)，于是「高级功能」
+                  与下一组「系统」位置重叠 31px：点「高级功能」实际点到「系统」，
+                  用户完全点不进高级功能页。去掉 Collapse 这层即可。 */}
+              {moreOpen && (
                 <List component="nav" disablePadding sx={{ px: 1.5, pt: 0.5 }}>
                   {group.items.map(renderNavItem)}
                 </List>
-              </Collapse>}
+              )}
             </React.Fragment>
           )
         }

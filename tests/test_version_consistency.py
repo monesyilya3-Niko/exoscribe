@@ -112,13 +112,24 @@ class TestVersionConsistency(unittest.TestCase):
             "build_installer.sh 必须从 $2 参数取版本（禁止硬编码）",
         )
 
-    def test_admin_subsystem_version_is_intentionally_independent(self):
-        # 管理员子系统版本独立于应用版本：此处只做存在性断言并锁定语义，
-        # 防止有人误将其“统一”到应用版本。
+    def test_admin_version_comes_from_single_source(self):
+        """管理后台版本号必须引用单一真相源，不得硬编码（2026-11-25 实测缺陷）。
+
+        原设计认为「管理员子系统版本独立」，于是 gui/admin.py 里写死
+        ``VERSION = "1.1.2"``。但实测该值直接渲染在管理后台仪表盘上：
+        应用已是 1.3.1，仪表盘却显示 1.1.2，用户拿这个版本号排查问题
+        会指向错误的方向。现在改为 ``from gui import __version__ as VERSION``。
+        """
+        import sys
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from gui import __version__, admin
+        self.assertEqual(admin.VERSION, __version__,
+                         "管理后台版本号应与 gui/__init__.py::__version__ 一致")
         text = (ROOT / "gui" / "admin.py").read_text(encoding="utf-8")
-        m = re.search(r'^VERSION\s*=\s*"([^"]+)"', text, re.M)
-        self.assertIsNotNone(m, "gui/admin.py 的 VERSION 定义不应被删除")
-        # 它是管理员子系统的独立版本，不要求等于应用版本（语义不同）
+        self.assertNotRegex(
+            text, r'^VERSION\s*=\s*"', "不得再硬编码 VERSION 字面量")
+        self.assertIn("__version__", text, "应引用 gui.__version__ 单一真相源")
 
 
 if __name__ == "__main__":

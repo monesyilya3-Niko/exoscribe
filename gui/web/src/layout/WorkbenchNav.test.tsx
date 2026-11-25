@@ -89,6 +89,22 @@ describe('WorkbenchNav 左侧导航栏组件', () => {
     expect(screen.queryByTestId('nav-assets')).toBeNull()
   })
 
+  it('展开后不得再套 MuiCollapse（2026-11-25 实测：高度塌陷导致导航项重叠）', () => {
+    // 实测缺陷：原来写法是 {moreOpen && <Collapse in={moreOpen} timeout={0}>}。
+    // 条件渲染已让内容按需挂载，再套 Collapse 反而让 MUI 高度测量失效——
+    // 浏览器里 Collapse 根节点只有 29px、内部列表 105px 溢出，
+    // 「高级功能」与下一组「系统」重叠 31px，点「高级功能」实际点到「系统」。
+    // jsdom 不跑布局，故这里做结构断言：展开后 nav-assets 的祖先里不得出现
+    // MuiCollapse 节点。
+    render(<WorkbenchNav active="home" onChange={vi.fn()} mode="advanced" />)
+    const assets = screen.getByTestId('nav-assets')
+    let node: HTMLElement | null = assets.parentElement
+    while (node) {
+      expect(node.className).not.toMatch(/MuiCollapse/)
+      node = node.parentElement
+    }
+  })
+
   it('advanced 模式："更多工具"默认展开', () => {
     const onChange = vi.fn()
     render(<WorkbenchNav active="home" onChange={onChange} mode="advanced" />)
