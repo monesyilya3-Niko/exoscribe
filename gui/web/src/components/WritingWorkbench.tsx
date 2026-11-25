@@ -75,19 +75,28 @@ import DisabledTooltipButton from './common/DisabledTooltipButton'
 const WritingExtras = lazy(() => import('./WritingExtras'))
 
 // 写作任务状态中文化
-const WRITING_STATUS_LABELS: Record<string, string> = {
-  pending: '等待中',
-  running: '写作中',
-  rewriting: '改写中',
-  scoring: '打分中',
-  done: '已完成',
-  error: '失败',
+const WRITING_STATUS_LABEL_KEYS: Record<string, [string, string]> = {
+  pending: ['studio_status_pending', '等待中'],
+  running: ['studio_status_running', '写作中'],
+  rewriting: ['studio_status_rewriting', '改写中'],
+  scoring: ['studio_status_scoring', '打分中'],
+  done: ['studio_status_done', '已完成'],
+  error: ['studio_status_error', '失败'],
   // 后端 cancel() 会置 status="cancelled" 并广播 phase="cancelled"。
   // 原先这里没有这条、终态判定也没包含它，于是点了「取消任务」后
   // 进度条与按钮一直转圈，任务其实已经停了（2026-11-05 修）。
-  cancelled: '已取消',
+  cancelled: ['studio_status_cancelled', '已取消'],
 }
-const writingStatusLabel = (s: string | null | undefined) => (s ? WRITING_STATUS_LABELS[s] ?? s : s)
+
+/** 状态标签走 i18n：2026-11-25 实测英文界面里这里仍显示中文。 */
+function writingStatusLabel(
+  s: string | null | undefined,
+  t: (k: string, fb?: string) => string,
+): string | null | undefined {
+  if (!s) return s
+  const ent = WRITING_STATUS_LABEL_KEYS[s]
+  return ent ? t(ent[0], ent[1]) : s
+}
 
 function getProjectId(p: WritingProject): string {
   return p.id || p.name
@@ -413,7 +422,7 @@ function InjectPanel({ sel }: { sel: WritingAssetSelection }) {
 
   return (
     <Box>
-      <Typography variant="h6" gutterBottom>资产注入</Typography>
+      <Typography variant="h6" gutterBottom>{t('pipe_panel_inject', '资产注入')}</Typography>
       <InlineGuide
         what={t('guide_inject_what')}
         steps={[t('guide_inject_step_1'), t('guide_inject_step_2'), t('guide_inject_step_3'), t('guide_inject_step_4')]}
@@ -626,7 +635,7 @@ function GeneratePanel({ sel }: { sel: WritingAssetSelection }) {
 
   return (
     <Box>
-      <Typography variant="h6" gutterBottom>写作</Typography>
+      <Typography variant="h6" gutterBottom>{t('pipe_panel_generate', '写作')}</Typography>
       <InlineGuide
         what={t('guide_generate_what')}
         steps={[t('guide_generate_step_1'), t('guide_generate_step_2'), t('guide_generate_step_3'), t('guide_generate_step_4')]}
@@ -642,14 +651,14 @@ function GeneratePanel({ sel }: { sel: WritingAssetSelection }) {
         </Alert>
       )}
       <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mb: 2 }}>
-        <TextField select label="项目" value={project} onChange={(e) => setProject(e.target.value)} sx={{ minWidth: 180 }} size="small">
+        <TextField select label={t('pipe_project', '项目')} value={project} onChange={(e) => setProject(e.target.value)} sx={{ minWidth: 180 }} size="small">
           {writableProjects.map((p) => {
             const pid = getProjectId(p)
             return <MenuItem key={pid} value={pid}>{p.name}</MenuItem>
           })}
         </TextField>
         <Button variant="outlined" size="small" onClick={() => { setNewProjName(''); setNewProjOpen(true) }} sx={{ alignSelf: 'center' }}>
-          新建项目
+          {t('pipe_new_project', '新建项目')}
         </Button>
         <Dialog open={newProjOpen} onClose={() => setNewProjOpen(false)} maxWidth="xs" fullWidth>
           <DialogTitle>{t('writing_new_project_title', '新建写作项目')}</DialogTitle>
@@ -672,7 +681,7 @@ function GeneratePanel({ sel }: { sel: WritingAssetSelection }) {
             </Button>
           </DialogActions>
         </Dialog>
-        <TextField label="章节号" type="number" value={chapterNo} onChange={(e) => setChapterNo(Math.max(1, Math.round(Number(e.target.value) || 1)))} sx={{ width: 100 }} size="small" />
+        <TextField label={t('studio_chapter_no_label', '章节号')} type="number" value={chapterNo} onChange={(e) => setChapterNo(Math.max(1, Math.round(Number(e.target.value) || 1)))} sx={{ width: 100 }} size="small" />
         <GlossaryTooltip term="声线卡">
           <TextField select label={t('gen_voice_label', '声线卡（必选）')} value={voice} onChange={(e) => setVoice(e.target.value)} sx={{ minWidth: 200 }} size="small">
             {byKind('voice').map((a) => <MenuItem key={a.id} value={a.id}>{a.name}</MenuItem>)}
@@ -702,7 +711,7 @@ function GeneratePanel({ sel }: { sel: WritingAssetSelection }) {
           return (
             <DisabledTooltipButton disabled={disabled && !running} disabledReason={reason}>
               <Button variant="contained" onClick={doGenerate} disabled={disabled}>
-                {running ? <CircularProgress size={20} /> : '开始写作'}
+                {running ? <CircularProgress size={20} /> : t('pipe_btn_start_write', '开始写作')}
               </Button>
             </DisabledTooltipButton>
           )
@@ -713,8 +722,8 @@ function GeneratePanel({ sel }: { sel: WritingAssetSelection }) {
       {taskState && (
         <Paper sx={{ p: 2, mb: 2 }}>
           <Typography variant="subtitle2">
-            状态：{writingStatusLabel(taskState.status)} | 第{taskState.chapterNo}章
-            {taskState.attempt ? ` | 第${taskState.attempt}稿` : ''}
+            {t('pipe_task_state', '状态：{s} | 第{n}章').replace('{s}', String(writingStatusLabel(taskState.status, t))).replace('{n}', String(taskState.chapterNo))}
+            {taskState.attempt ? ` | ${t('pipe_attempt', '第 {n} 稿').replace('{n}', String(taskState.attempt))}` : ''}
           </Typography>
           {taskState.status === 'pending' || taskState.status === 'running' || taskState.status === 'rewriting' || taskState.status === 'scoring' ? (
             <>
@@ -722,13 +731,15 @@ function GeneratePanel({ sel }: { sel: WritingAssetSelection }) {
               {/* 2026-11-03：此前任务一旦开跑就只能干等（最多 N 轮 × LLM 超时） */}
               <Button size="small" color="error" variant="outlined" sx={{ mt: 1 }}
                 onClick={() => { void writingApi.cancelTask(taskState.taskId).catch(() => {}) }}>
-                取消任务
+                {t('pipe_cancel_task', '取消任务')}
               </Button>
             </>
           ) : null}
           {taskState.score != null && (
             <Typography variant="body2" sx={{ mt: 1 }}>
-              一致性 {taskState.score.toFixed(1)}/100（目标 {taskState.targetScore}）| 质量 {taskState.qualityScore}/100（及格 {taskState.passLine}）
+              {t('pipe_scores', '一致性 {c}/100（目标 {t}）| 质量 {q}/100（及格 {p}）')
+                .replace('{c}', taskState.score.toFixed(1)).replace('{t}', String(taskState.targetScore))
+                .replace('{q}', String(taskState.qualityScore)).replace('{p}', String(taskState.passLine))}
             </Typography>
           )}
           {taskState.message && <Typography variant="body2" color="text.secondary">{taskState.message}</Typography>}
@@ -751,7 +762,7 @@ function GeneratePanel({ sel }: { sel: WritingAssetSelection }) {
                     startIcon={<ContentCopyIcon fontSize="small" />}
                     onClick={() => void navigator.clipboard.writeText(taskState.guideMarkdown!)}
                   >
-                    复制 AI 接管任务包（含要点与 Prompt）
+                    {t('pipe_copy_takeover', '复制 AI 接管任务包（含要点与 Prompt）')}
                   </Button>
                 )}
                 {taskState.prompt && (
@@ -761,7 +772,7 @@ function GeneratePanel({ sel }: { sel: WritingAssetSelection }) {
                     startIcon={<ContentCopyIcon fontSize="small" />}
                     onClick={() => void navigator.clipboard.writeText(taskState.prompt!)}
                   >
-                    仅复制 System Prompt
+                    {t('pipe_copy_system', '仅复制 System Prompt')}
                   </Button>
                 )}
               </Box>
@@ -790,12 +801,12 @@ function GeneratePanel({ sel }: { sel: WritingAssetSelection }) {
         <ChapterEditor
           value={importContent}
           onChange={setImportContent}
-          placeholder="把在别处写好的章节正文粘贴到这里……"
+          placeholder={t('pipe_import_ph', '把在别处写好的章节正文粘贴到这里……')}
           targetChars={1500}
         />
       </Box>
       <Button variant="outlined" onClick={doImport} disabled={!importContent.trim() || !project || importing}>
-        入库并打分
+        {t('pipe_import_btn', '入库并打分')}
       </Button>
       {importResult && (
         <Paper sx={{ p: 1, mt: 1, bgcolor: 'background.paper' }}>
@@ -844,7 +855,7 @@ function ScorePanel() {
 
   return (
     <Box>
-      <Typography variant="h6" gutterBottom>双维度打分</Typography>
+      <Typography variant="h6" gutterBottom>{t('pipe_panel_score', '双维度打分')}</Typography>
       <InlineGuide
         what={t('guide_score_what')}
         steps={[t('guide_score_step_1'), t('guide_score_step_2'), t('guide_score_step_3'), t('guide_score_step_4')]}
@@ -855,14 +866,14 @@ function ScorePanel() {
           {assets.map((a) => <MenuItem key={a.id} value={a.id}>{a.name}</MenuItem>)}
         </TextField>
         <Button variant="contained" onClick={doScore} disabled={!voice || !text.trim() || loading}>
-          {loading ? <CircularProgress size={20} /> : '打分'}
+          {loading ? <CircularProgress size={20} /> : t('pipe_btn_score', '打分')}
         </Button>
       </Box>
       <Box sx={{ mb: 2 }}>
         <ChapterEditor
           value={text}
           onChange={setText}
-          placeholder="把要打分的章节正文粘贴到这里……"
+          placeholder={t('pipe_score_ph', '把要打分的章节正文粘贴到这里……')}
           targetChars={1500}
         />
       </Box>
@@ -870,20 +881,20 @@ function ScorePanel() {
       {result && (
         <Paper sx={{ p: 2 }}>
           <Typography variant="subtitle1">
-            综合判定：<strong>{result.verdict}</strong> | 及格线 {result.passLine}
+            {t('pipe_verdict', '综合判定：')}<strong>{result.verdict}</strong> | {t('pipe_pass_line', '及格线')} {result.passLine}
           </Typography>
           <Typography variant="body2" sx={{ mt: 1 }}>
-            一致性 {result.consistency.score.toFixed(1)}/100 | 质量 {result.quality.score}/100
+            {t('pipe_score_pair', '一致性 {c}/100 | 质量 {q}/100').replace('{c}', result.consistency.score.toFixed(1)).replace('{q}', String(result.quality.score))}
           </Typography>
           <Box sx={{ mt: 1 }}>
-            <Typography variant="caption" color="text.secondary">五维明细：</Typography>
+            <Typography variant="caption" color="text.secondary">{t('pipe_five_dims', '五维明细：')}</Typography>
             {result.consistency.details.slice(0, 8).map((d, i) => (
               <Typography key={i} variant="body2" sx={{ fontSize: 12 }}>{d}</Typography>
             ))}
             {/* P2-F17：截断时提示剩余条数 */}
             {result.consistency.details.length > 8 && (
               <Typography variant="caption" color="text.secondary">
-                还有 {result.consistency.details.length - 8} 条未显示
+                {t('pipe_more_hidden', '还有 {n} 条未显示').replace('{n}', String(result.consistency.details.length - 8))}
               </Typography>
             )}
           </Box>
@@ -951,14 +962,14 @@ function AssemblePanel({ sel }: { sel: WritingAssetSelection }) {
       />
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {candidates.length === 0 && !error && (
-        <Alert severity="info" sx={{ mb: 2 }}>暂无可组装的书目（需先完成 pass1-5）</Alert>
+        <Alert severity="info" sx={{ mb: 2 }}>{t('pipe_no_assemblable', '暂无可组装的书目（需先完成 pass1-5）')}</Alert>
       )}
       <Box sx={{ display: 'flex', gap: 2, mb: 2 }}>
-        <TextField select label="书名" value={name} onChange={(e) => setName(e.target.value)} sx={{ minWidth: 200 }} size="small">
+        <TextField select label={t('pipe_book_label', '书名')} value={name} onChange={(e) => setName(e.target.value)} sx={{ minWidth: 200 }} size="small">
           {candidates.map((c) => <MenuItem key={c.name} value={c.name}>{c.name}（{c.passes.length} pass）</MenuItem>)}
         </TextField>
         {genres.length > 0 ? (
-          <TextField select label="题材" value={genre} onChange={(e) => setGenre(e.target.value)} sx={{ minWidth: 180 }} size="small">
+          <TextField select label={t('pipe_genre_label', '题材')} value={genre} onChange={(e) => setGenre(e.target.value)} sx={{ minWidth: 180 }} size="small">
             {genres.map((g) => (
               <MenuItem key={g} value={g}>{g}</MenuItem>
             ))}
@@ -970,10 +981,10 @@ function AssemblePanel({ sel }: { sel: WritingAssetSelection }) {
             )}
           </TextField>
         ) : (
-          <TextField label="题材" value={genre} onChange={(e) => setGenre(e.target.value)} sx={{ minWidth: 180 }} size="small" />
+          <TextField label={t('pipe_genre_label', '题材')} value={genre} onChange={(e) => setGenre(e.target.value)} sx={{ minWidth: 180 }} size="small" />
         )}
         <Button variant="contained" onClick={doAssemble} disabled={!name || !genre || loading}>
-          {loading ? <CircularProgress size={20} /> : '组装入库'}
+          {loading ? <CircularProgress size={20} /> : t('pipe_assemble_btn', '组装入库')}
         </Button>
       </Box>
       {result && (
@@ -1779,7 +1790,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
     persistDraftOnUserEdit(currentProjectRef.current, chapterNoRef.current, nextText)
   }, [persistDraftOnUserEdit])
 
-  // 精华资产/人设一键插入正文
+  // 精华资产/人设一键{t('studio_insert_to_text', '插入正文')}
   const insertTextToEditor = useCallback((textToInsert: string, label: string) => {
     setContent((prev) => {
       const next = prev ? `${prev}\n\n${textToInsert}` : textToInsert
@@ -1818,14 +1829,14 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
           <TextField
             select
             size="small"
-            label="当前小说"
+            label={t('studio_project_label', '当前小说')}
             value={currentProject}
             onChange={(e) => setCurrentProject(e.target.value)}
             sx={{ minWidth: 180 }}
           >
             {writableProjects.length === 0 && (
               <MenuItem value="" disabled>
-                （暂无小说工程）
+                {t('studio_no_project_option', '（暂无小说工程）')}
               </MenuItem>
             )}
             {writableProjects.map((p) => {
@@ -1844,7 +1855,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
             onClick={() => setOpenNewProj(true)}
             sx={{ height: 40 }}
           >
-            + 新建作品
+            {t('studio_btn_new_project', '+ 新建作品')}
           </Button>
 
           <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
@@ -1957,26 +1968,26 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
               variant="fullWidth"
               sx={{ minHeight: 40, '& .MuiTab-root': { minHeight: 40, py: 0.5, fontSize: 13 } }}
             >
-              <Tab value="outlines" label={`大纲 (${outlines.length})`} />
-              <Tab value="characters" label={`人设 (${characters.length})`} />
-              <Tab value="notes" label={`便签 (${notes.length})`} />
+              <Tab value="outlines" label={`${t('studio_tab_outlines', '大纲')} (${outlines.length})`} />
+              <Tab value="characters" label={`${t('studio_tab_characters', '人设')} (${characters.length})`} />
+              <Tab value="notes" label={`${t('studio_tab_notes', '便签')} (${notes.length})`} />
             </Tabs>
           </Box>
 
           <Box sx={{ px: 1.5, py: 0.8, borderBottom: 1, borderColor: 'divider', display: 'flex', justifyContent: 'flex-end', bgcolor: 'action.hover' }}>
             {leftTab === 'outlines' && (
               <Button size="small" startIcon={<AddIcon />} onClick={() => setOpenNewOutline(true)} sx={{ fontSize: 11, py: 0.2 }}>
-                规划新章
+                {t('studio_btn_plan_chapter', '规划新章')}
               </Button>
             )}
             {leftTab === 'characters' && (
               <Button size="small" startIcon={<AddIcon />} onClick={() => setOpenNewChar(true)} sx={{ fontSize: 11, py: 0.2 }}>
-                新建人设
+                {t('studio_btn_new_char', '新建人设')}
               </Button>
             )}
             {leftTab === 'notes' && (
               <Button size="small" startIcon={<AddIcon />} onClick={() => setOpenNewNote(true)} sx={{ fontSize: 11, py: 0.2 }}>
-                新增便签
+                {t('studio_btn_new_note', '新增便签')}
               </Button>
             )}
           </Box>
@@ -1986,7 +1997,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                 {outlines.length === 0 ? (
                   <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 3 }}>
-                    暂无大纲。可在上方点「规划新章」或去工坊流水线规划卷章。
+                    {t('studio_outline_empty', '暂无大纲。可在上方点「规划新章」或去工坊流水线规划卷章。')}
                   </Typography>
                 ) : (
                   outlines.map((ot) => (
@@ -2063,7 +2074,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                                 insertTextToEditor(`【大纲细纲骨架：${ot.title}】\n${ot.summary}\n\n`, ot.title)
                               }}
                             >
-                              引用细纲到正文
+                              {t('studio_ref_outline', '引用细纲到正文')}
                             </Button>
                           </Box>
                         </>
@@ -2078,7 +2089,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                 {characters.length === 0 ? (
                   <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 3 }}>
-                    暂无人物卡。可在工坊流水线中创建主角/配角人设。
+                    {t('studio_no_characters', '暂无人物卡。可在工坊流水线中创建主角/配角人设。')}
                   </Typography>
                 ) : (
                   characters.map((ch) => (
@@ -2102,7 +2113,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                         sx={{ fontSize: 11, p: 0 }}
                         onClick={() => insertTextToEditor(`【角色登场：${ch.name}】（${ch.role}）\n设定特征：${ch.description}`, ch.name)}
                       >
-                        引用设定到正文
+                        {t('studio_ref_setting', '引用设定到正文')}
                       </Button>
                     </Card>
                   ))
@@ -2114,7 +2125,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                 {notes.length === 0 ? (
                   <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 3 }}>
-                    暂无便签。
+                    {t('studio_no_notes', '暂无便签。')}
                   </Typography>
                 ) : (
                   notes.map((n) => (
@@ -2132,7 +2143,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                         sx={{ fontSize: 11, p: 0 }}
                         onClick={() => insertTextToEditor(`【灵感便签：${n.title}】\n${n.content}`, n.title)}
                       >
-                        引用便签
+                        {t('studio_ref_note', '引用便签')}
                       </Button>
                     </Card>
                   ))
@@ -2163,20 +2174,20 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
             <TextField
               type="number"
               size="small"
-              label="章号"
+              label={t('studio_chapter_no', '章号')}
               value={chapterNo}
               onChange={(e) => setChapterNo(Math.max(1, Number(e.target.value)))}
               sx={{ width: 90 }}
             />
             <TextField
               size="small"
-              label="章节标题"
+              label={t('studio_chapter_title', '章节标题')}
               value={chapterTitle}
               onChange={(e) => setChapterTitle(e.target.value)}
               sx={{ flex: 1, minWidth: 200 }}
-              placeholder="例如：第1章 惊变"
+              placeholder={t('studio_chapter_title_ph', '例如：第1章 惊变')}
             />
-            <Tooltip title="快捷键: Ctrl+S">
+            <Tooltip title={t('studio_sc_save', '快捷键: Ctrl+S')}>
               <span>
                 <Button
                   variant="contained"
@@ -2185,18 +2196,18 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                   onClick={handleSaveChapter}
                   disabled={saving || !!chapterLoadError}
                 >
-                  {saving ? '入库中...' : '保存并入库'}
+                  {saving ? t('studio_saving', '入库中...') : t('studio_btn_save', '保存并入库')}
                 </Button>
               </span>
             </Tooltip>
-            <Tooltip title="快捷键: Alt+N">
+            <Tooltip title={t('studio_sc_next', '快捷键: Alt+N')}>
               <Button
                 variant="outlined"
                 color="secondary"
                 startIcon={<NavigateNextIcon />}
                 onClick={handleNextChapter}
               >
-                下一章
+                {t('studio_btn_next_ch', '下一章')}
               </Button>
             </Tooltip>
             <Button
@@ -2205,7 +2216,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
               startIcon={<SecurityIcon />}
               onClick={handleRunFullCheck}
             >
-              ⚡ 排毒与去AI
+              {t('studio_tab_deslop', '⚡ 排毒与去AI')}
             </Button>
             <Button
               variant="outlined"
@@ -2213,12 +2224,12 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
               startIcon={<AssessmentIcon />}
               onClick={handleRunPlatformDiagnose}
             >
-              📊 签约预测
+              {t('studio_tab_signing', '📊 签约预测')}
             </Button>
             <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 1 }}>
               <Chip
                 size="small"
-                label={`本章 ${content.length.toLocaleString()} 字`}
+                label={t('studio_this_chars', '本章 {n} 字').replace('{n}', content.length.toLocaleString())}
                 color={content.length >= 2000 ? 'success' : content.length >= 1000 ? 'primary' : 'default'}
                 variant={content.length >= 2000 ? 'filled' : 'outlined'}
                 sx={{ fontWeight: 'bold' }}
@@ -2234,7 +2245,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
               sx={{ mb: 1.5, borderRadius: 2 }}
             >
               <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
-                本章（第 {chapterNo} 章）伏笔暗线协同推进提醒：
+                {t('studio_chain_reminder', '本章（第 {n} 章）伏笔暗线协同推进提醒：').replace('{n}', String(chapterNo))}
               </Typography>
               {activeForeshadowings.map((af, i) => (
                 <Box key={i} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0.5 }}>
@@ -2248,7 +2259,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                     onClick={() => insertTextToEditor(`【伏笔推进提醒：${af.chain.title}】（${af.stageName}阶段）\n${af.chain.description}`, af.chain.title)}
                     sx={{ fontSize: 11, py: 0 }}
                   >
-                    引用到正文
+                    {t('studio_ref_to_text', '引用到正文')}
                   </Button>
                 </Box>
               ))}
@@ -2257,13 +2268,13 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
 
           {chapterLoadError && (
             <Alert severity="error" sx={{ mb: 1.5 }}>
-              章节加载失败，已禁止保存以避免空白稿覆盖服务器正文：{chapterLoadError}
+              {t('studio_load_failed', '章节加载失败，已禁止保存以避免空白稿覆盖服务器正文：')}{chapterLoadError}
             </Alert>
           )}
           {/* 无工程时明确提示：避免用户对空编辑器/无法保存产生误解 */}
           {!currentProject && (
             <Alert severity="info" sx={{ mb: 1.5 }}>
-              尚未选择作品。请先点右上角「+ 新建作品」建立小说工程；在未选择作品时输入的内容不会保存。
+              {t('studio_no_project_hint', '尚未选择作品。请先点右上角「+ 新建作品」建立小说工程；在未选择作品时输入的内容不会保存。')}
             </Alert>
           )}
 
@@ -2275,15 +2286,15 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                 value={content}
                 onChange={handleEditorChange}
                 minHeight={420}
-                placeholder="在此沉浸创作章节正文……随写随查左侧大纲设定，右侧智能副驾实时排雷并反哺精华资产。"
+                placeholder={t('studio_editor_ph', '在此沉浸创作章节正文……随写随查左侧大纲设定，右侧智能副驾实时排雷并反哺精华资产。')}
                 targetChars={3000}
                 enablePoisonCheck={false}
                 enableDeslopCheck={false}
               />
             ) : (
               <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1.5, color: 'text.secondary', minHeight: 420 }}>
-                <Typography variant="h6">还没有可写入的小说作品</Typography>
-                <Typography variant="body2">请先点右上角「+ 新建作品」建立工程；建立后即可在此写作、保存并质检。</Typography>
+                <Typography variant="h6">{t('studio_no_work_yet', '还没有可写入的小说作品')}</Typography>
+                <Typography variant="body2">{t('studio_no_project_cta', '请先点右上角「+ 新建作品」建立工程；建立后即可在此写作、保存并质检。')}</Typography>
               </Box>
             )}
           </Paper>
@@ -2315,9 +2326,9 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                 variant="fullWidth"
                 sx={{ minHeight: 40, '& .MuiTab-root': { minHeight: 40, py: 0.5, fontSize: 13 } }}
               >
-                <Tab value="check" label="排雷与去AI" />
-                <Tab value="essence" label="精华资产反哺" />
-                <Tab value="generate" label="文风生成" />
+                <Tab value="check" label={t('studio_subtab_check', '排雷与去AI')} />
+                <Tab value="essence" label={t('studio_subtab_essence', '精华资产反哺')} />
+                <Tab value="generate" label={t('studio_subtab_generate', '文风生成')} />
               </Tabs>
             </Box>
 
@@ -2334,7 +2345,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                       onClick={handleRunFullCheck}
                       disabled={poisonLoading || deslopLoading}
                     >
-                      {poisonLoading || deslopLoading ? '诊断中...' : '一键排雷与去AI味'}
+                      {poisonLoading || deslopLoading ? t('studio_diagnosing', '诊断中...') : t('studio_btn_full_check', '一键排雷与去AI味')}
                     </Button>
                     <Button
                       fullWidth
@@ -2344,7 +2355,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                       onClick={handleRunPlatformDiagnose}
                       disabled={diagLoading}
                     >
-                      {diagLoading ? '诊断中...' : '签约预测'}
+                      {diagLoading ? t('studio_diagnosing', '诊断中...') : t('studio_btn_signing_pred', '签约预测')}
                     </Button>
                   </Box>
 
@@ -2353,12 +2364,12 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                     <Card variant="outlined" sx={{ p: 1.5, borderColor: 'info.main' }}>
                       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <Typography variant="subtitle2" sx={{ fontWeight: 'bold', color: 'info.main' }}>
-                          签约评级: {diagResult.grade}
+                          {t('studio_sign_grade', '签约评级:')} {diagResult.grade}
                         </Typography>
                         <Chip size="small" label={`签约概率: ${diagResult.signingProb}`} color="info" />
                       </Box>
                       <Typography variant="caption" sx={{ display: 'block', mt: 0.5 }}>
-                        对白占比: {Number(diagResult.dialogueRatio).toFixed(1)}% | 综合评分: {diagResult.score}分
+                        {t('studio_dialogue_ratio', '对白占比:')} {Number(diagResult.dialogueRatio).toFixed(1)}% | {t('studio_total_score', '综合评分:')} {diagResult.score}{t('studio_score_unit', '分')}
                       </Typography>
                       {diagResult.vetoRisks.length > 0 && (
                         <Box sx={{ mt: 1 }}>
@@ -2380,7 +2391,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                     <Card variant="outlined" sx={{ p: 1.5, borderColor: poisonResult.findings.length > 0 ? 'warning.main' : 'success.main' }}>
                       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
-                          毒点排查: {poisonResult.verdict}
+                          {t('studio_poison_verdict', '毒点排查:')} {poisonResult.verdict}
                         </Typography>
                         <Chip
                           size="small"
@@ -2427,7 +2438,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                       {deslopResult.suggestions.length > 0 && (
                         <Box sx={{ mt: 1 }}>
                           <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 'bold' }}>
-                            口语化脱水建议:
+                            {t('studio_colloquial_advice', '口语化脱水建议:')}
                           </Typography>
                           {deslopResult.suggestions.slice(0, 4).map((sug, i) => (
                             <Typography key={i} variant="caption" color="text.secondary" sx={{ display: 'block' }}>
@@ -2460,7 +2471,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                         select
                         size="small"
                         fullWidth
-                        label="资产类别"
+                        label={t('studio_asset_kind', '资产类别')}
                         value={essenceCategory}
                         onChange={(e) => setEssenceCategory(e.target.value)}
                       >
@@ -2474,7 +2485,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
 
                       {essenceAssets.length === 0 ? (
                         <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 3 }}>
-                          暂无提炼资产。请先在「小说精华数据库」或「灵感工坊」中提炼沉淀。
+                          {t('studio_no_essence', '暂无提炼资产。请先在「小说精华数据库」或「灵感工坊」中提炼沉淀。')}
                         </Typography>
                       ) : (
                         essenceAssets.map((asset) => (
@@ -2506,7 +2517,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                                 sx={{ fontSize: 11 }}
                                 onClick={() => insertTextToEditor(asset.content, asset.title)}
                               >
-                                插入正文
+                                {t('studio_insert_to_text', '插入正文')}
                               </Button>
                               <Button
                                 size="small"
@@ -2518,7 +2529,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                                   setToast(`已复制: ${asset.title}`)
                                 }}
                               >
-                                复制
+                                {t('studio_copy', '复制')}
                               </Button>
                             </Box>
                           </Card>
@@ -2544,7 +2555,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                       </TextField>
                       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 'bold' }}>
-                          草蛇灰线推进图谱
+                          {t('studio_chain_graph', '草蛇灰线推进图谱')}
                         </Typography>
                         <Button
                           size="small"
@@ -2558,13 +2569,13 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                           }}
                           sx={{ fontSize: 11, py: 0.2 }}
                         >
-                          记录新暗线
+                          {t('studio_chain_new', '记录新暗线')}
                         </Button>
                       </Box>
 
                       {chains.length === 0 ? (
                         <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 3 }}>
-                          当前作品尚无伏笔暗线。点击右上角即可添加第一条草蛇灰线！
+                          {t('studio_chain_empty', '当前作品尚无伏笔暗线。点击右上角即可添加第一条草蛇灰线！')}
                         </Typography>
                       ) : (
                         chains.map((chain) => {
@@ -2615,13 +2626,13 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                               <Box sx={{ my: 1 }}>
                                 <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.3 }}>
                                   <Typography variant="caption" sx={{ fontSize: 11, color: isCurPlant ? 'primary.main' : 'text.secondary' }}>
-                                    埋设: 第{chain.plantChapter}章
+                                    {t('studio_chain_plant', '埋设: 第 {n} 章').replace('{n}', String(chain.plantChapter))}
                                   </Typography>
                                   <Typography variant="caption" sx={{ fontSize: 11, color: isCurReveal ? 'primary.main' : 'text.secondary' }}>
-                                    显露: 第{chain.revealChapter}章
+                                    {t('studio_chain_reveal', '显露: 第 {n} 章').replace('{n}', String(chain.revealChapter))}
                                   </Typography>
                                   <Typography variant="caption" sx={{ fontSize: 11, color: isCurClimax ? 'error.main' : 'text.secondary' }}>
-                                    回收: 第{chain.climaxChapter}章
+                                    {t('studio_chain_climax', '回收: 第 {n} 章').replace('{n}', String(chain.climaxChapter))}
                                   </Typography>
                                 </Box>
                                 <LinearProgress
@@ -2660,7 +2671,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                                     )
                                   }
                                 >
-                                  引用暗线到正文
+                                  {t('studio_ref_chain', '引用暗线到正文')}
                                 </Button>
                                 <Button
                                   size="small"
@@ -2672,7 +2683,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                                     setToast(`已复制伏笔暗线: ${chain.title}`)
                                   }}
                                 >
-                                  复制
+                                  {t('studio_copy', '复制')}
                                 </Button>
                               </Box>
                             </Card>
@@ -2688,7 +2699,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
               {rightTab === 'generate' && (
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
                   <Typography variant="body2" color="text.secondary">
-                    从拆书模型中注入 voice 与题材规范，快速给当前章节注入叙事声线：
+                    {t('studio_inject_hint', '从拆书模型中注入 voice 与题材规范，快速给当前章节注入叙事声线：')}
                   </Typography>
                   <TextField
                     select
@@ -2753,7 +2764,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                   {savedChapters.length > 0 && (
                     <Box sx={{ mt: 1 }}>
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
-                        已入库章节（点击快速切换回显）：
+                        {t('studio_saved_chapters', '已入库章节（点击快速切换回显）：')}
                       </Typography>
                       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
                         {savedChapters.map((sc) => (
@@ -2773,7 +2784,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                     </Box>
                   )}
                   <Button variant="outlined" onClick={onSwitchPipeline} startIcon={<TuneIcon />}>
-                    前往工坊高级生成器
+                    {t('studio_goto_generator', '前往工坊高级生成器')}
                   </Button>
                 </Box>
               )}

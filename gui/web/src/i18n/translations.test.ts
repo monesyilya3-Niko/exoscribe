@@ -77,3 +77,26 @@ describe('TRANSLATIONS 国际化双语词典对齐与完整性校验', () => {
     expect(TRANSLATIONS.nav_home['en-US']).toBe('Home')
   })
 })
+
+describe('界面文案不得硬编码中文（2026-11-25 实测缺陷）', () => {
+  // 实测：切英文界面后写作台主区域仍有 30 处中文（当前小说 / + 新建作品 /
+  // 章号 / 章节标题 / 保存并入库 / 状态标签…）。这些是可见文案、不是数据。
+  // 用 Vite 的 ?raw 读取源码做结构守卫：JSX 文本节点与 label/placeholder 属性
+  // 不允许出现裸中文；t('key','中文兜底') 的形式放行。
+  it('WritingWorkbench 的可见文案都走 t()', async () => {
+    const mod = await import('../components/WritingWorkbench.tsx?raw')
+    const src: string = (mod as { default: string }).default
+    const nl = String.fromCharCode(10)
+    const offenders: string[] = []
+    src.split(nl).forEach((line: string, i: number) => {
+      const s = line.trim()
+      if (s.startsWith('//') || s.startsWith('*') || s.startsWith('/*')) return
+      if (s.endsWith('*/}') || s.endsWith('*/')) return
+      if (line.indexOf("t('") >= 0 || line.indexOf('t("') >= 0) return
+      const jsxText = /^[A-Za-z]*[一-鿿]/.test(s)
+      const attrText = /(label|placeholder|title)=(["'])[^"']*[一-鿿]/.test(line)
+      if (jsxText || attrText) offenders.push('L' + (i + 1) + ': ' + s.slice(0, 60))
+    })
+    expect(offenders, '以下硬编码中文应改为 t(): ' + offenders.join(' | ')).toEqual([])
+  })
+})
