@@ -517,6 +517,42 @@ class TestChapterTitleAndFastDegrade(unittest.TestCase):
         got2, _ = router.dispatch("GET", "/api/writing/projects/剑道独尊/chapters/1", {}, {})
         self.assertEqual(got2["data"]["content"].count("第1章 雪夜拔剑"), 1)
 
+    def test_import_chapter_rejects_oversized_title(self):
+        """章节标题会拼进正文首行，必须有长度上限（2026-11-25 实测缺陷）。
+
+        实测：1 万字的 title 此前返回 200，标题被整段拼进章节正文，
+        导出的稿子直接变脏。
+        """
+        from gui.services import ServiceError
+        with self.assertRaises(ServiceError) as ctx:
+            router.dispatch(
+                "POST",
+                "/api/writing/chapters",
+                {
+                    "project": "标题上限书",
+                    "chapter_no": 1,
+                    "title": "x" * 10000,
+                    "content": "正文内容。",
+                },
+                {},
+            )
+        self.assertEqual(ctx.exception.code, 400)
+        self.assertIn("过长", str(ctx.exception))
+
+    def test_import_chapter_accepts_boundary_title(self):
+        resp, _ = router.dispatch(
+            "POST",
+            "/api/writing/chapters",
+            {
+                "project": "标题边界书",
+                "chapter_no": 1,
+                "title": "标" * 200,
+                "content": "正文内容。",
+            },
+            {},
+        )
+        self.assertEqual(resp["code"], 0)
+
     def test_generate_fast_degrades_when_model_not_ready(self):
         with (
             mock.patch.object(engine_adapter, "any_model_configured", return_value=True),

@@ -895,6 +895,8 @@ def task_state(task_id: str) -> dict[str, Any]:
 
 
 _MAX_CHAPTER_NO = 100_000
+#: 章节标题上限（会拼进正文首行，过长的标题会淹掉正文）。
+_MAX_TITLE_CHARS = 200
 
 
 def _mark_cancelled_locked(task_id: str) -> bool:
@@ -939,6 +941,10 @@ def import_chapter(project: str, chapter_no: int, content: str,
         raise ServiceError(f"chapter_no 过大（最多 {_MAX_CHAPTER_NO}）", 400)
     if title is not None and not isinstance(title, str):
         raise ServiceError("title 必须为字符串", 400)
+    # 2026-11-25：标题会作为首行拼进章节正文（见下方 clean_title 分支），
+    # 没有长度上限时 1 万字的 title 会把正文淹掉，导出的稿子也直接变脏。
+    if isinstance(title, str) and len(title) > _MAX_TITLE_CHARS:
+        raise ServiceError(f"章节标题过长（最多 {_MAX_TITLE_CHARS} 字）", 400)
     if not content or not content.strip():
         raise ServiceError("content 不能为空", 400)
     if isinstance(title, str) and title.strip():
