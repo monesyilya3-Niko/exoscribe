@@ -1582,6 +1582,7 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
   essence_guide_step2: { 'zh-CN': '资产库/书籍/暗线：筛选、反哺到写作项目、追踪伏笔回收', 'en-US': 'Assets/books/subplots: filter, feed back into a writing project, track foreshadowing payoff' },
   essence_guide_step3: { 'zh-CN': '宪法审查：粘贴草稿校验世界观与角色声线是否跑偏', 'en-US': 'Constitution check: paste a draft to verify world rules and character voice' },
   essence_guide_what: { 'zh-CN': '精华工坊：精读一部好书，沉淀为可复用的五维写作资产', 'en-US': 'Essence Studio: close-read a great book into reusable five-dimension writing assets' },
+  poison_desc_limit: { 'zh-CN': '说明：这是本地关键词规则匹配（每个毒点约 3 条固定短语），用于快速扫出典型措辞；它不理解语义，换了说法可能漏检。命中只是提示，仍需你自己判断剧情。', 'en-US': 'Note: this is local keyword-rule matching (about 3 fixed phrases per pitfall) for catching typical wording. It does not understand meaning, so rephrased text may be missed. A hit is only a hint — judge the story yourself.' },
   system_disk_free: { 'zh-CN': '剩余可用：', 'en-US': 'Free space: ' },
   system_disk_volume: { 'zh-CN': '（卷总容量', 'en-US': '(volume total ' },
   system_disk_low_warning: { 'zh-CN': '磁盘剩余空间不足 500MB，分析大书或导出可能失败，请及时清理。', 'en-US': 'Less than 500MB free. Analyzing a large book or exporting may fail — please free up space.' },

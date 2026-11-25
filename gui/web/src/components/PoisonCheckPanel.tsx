@@ -97,6 +97,12 @@ function PoisonScannerSection() {
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Typography variant="body2" color="text.secondary">
         {t('poison_desc', '基于商业网文大数据提炼的纯本地 10 大核心毒点检测器（过度憋屈、圣母资敌、降智舔狗、战力断崖、长篇说教、女配白送、绿帽擦边等）。不消耗大模型 Token，零网络延迟。')}
+        {/* 2026-11-25：补预期说明。实测该检测器是**精确措辞匹配**（10 条规则各约 3 条
+            固定短语），用户自然写作同一情节但换种说法时常常检测不到。旧文案只说
+            「基于大数据提炼」，容易被理解成语义理解，漏检时会以为软件坏了。 */}
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+          {t('poison_desc_limit', '说明：这是本地关键词规则匹配（每个毒点约 3 条固定短语），用于快速扫出典型措辞；它不理解语义，换了说法可能漏检。命中只是提示，仍需你自己判断剧情。')}
+        </Typography>
       </Typography>
 
       <TextField
