@@ -272,9 +272,14 @@ def generate_shelter_names(count: int = 10) -> list[str]:
     results: list[str] = []
     used = set()
     count = max(1, min(count, 50))
+    # 2026-11-26 实测缺陷：前缀表里有「避难所」「地下城」，后缀表里也有同名项，
+    # 直接拼接会生成「避难所避难所」「地下城地下城」。撞车的组合一律跳过。
+    pairs = [(p_, s_) for p_ in SHELTER_PREFIXES for s_ in SHELTER_SUFFIXES
+             if s_ not in p_ and p_ not in s_]
     for _ in range(count):
         for _retry in range(30):
-            name = f"{random.choice(SHELTER_PREFIXES)}{random.choice(SHELTER_SUFFIXES)}"
+            p_, s_ = random.choice(pairs)
+            name = f"{p_}{s_}"
             if name not in used:
                 used.add(name)
                 results.append(name)

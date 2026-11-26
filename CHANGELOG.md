@@ -48,7 +48,7 @@
 - **本地免密模型调用**：模型就绪判断与实际请求统一允许精确回环地址免密调用，支持 IPv4、IPv6 与 localhost；带 `localhost` 字样的外部域名不再被误判为本地服务。
 
 ### Verification
-- 后端：2795 项通过，7 skipped；`ruff check .` 通过。
+- 后端：2796 项通过，7 skipped；`ruff check .` 通过。
 - 前端：441 项通过（73 套件）；ESLint、TypeScript 与 Vite 生产构建通过。
 - 真实链路：网关 `deepseek-4.1-flash` / `glm-5.3-flash` 经项目自带 `_call_anthropic` 与 `model_test` 实测连通；137 章 Markdown 合集实测正确切分为 137 章；pass5 实测 19 条技法 `deep_analysis` 全齐（修复前 28/28 全缺）。
 - 6 章示例书 `pipeline.py` 端到端跑通 pass1–5，四类资产清洗后 0 硬错误并成功入库。

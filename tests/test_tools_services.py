@@ -75,6 +75,19 @@ class TestNameGenerator(unittest.TestCase):
         self.assertEqual(len(orgs), 8)
         self.assertEqual(len(set(orgs)), 8)
 
+    def test_shelter_names_have_no_duplicated_word(self):
+        """避难所名称不得出现「避难所避难所」「地下城地下城」（2026-11-26 实测缺陷）。
+
+        前缀表含「避难所」「地下城」，后缀表也含同名项，直接拼接会撞车。
+        """
+        for _ in range(5):
+            names = name_generator.generate_shelter_names(count=50)
+            for n in names:
+                for w in ("避难所", "地下城"):
+                    self.assertLessEqual(
+                        n.count(w), 1, f"名称「{n}」重复了「{w}」")
+            self.assertEqual(len(names), len(set(names)), "出现了重名")
+
     def test_generate_unified(self):
         res = name_generator.generate(kind="character", style="xianxia", gender="all", count=5)
         self.assertEqual(res["count"], 5)
