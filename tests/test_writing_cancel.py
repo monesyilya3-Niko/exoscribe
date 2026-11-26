@@ -168,5 +168,36 @@ class TestStripGeneratedHeading(unittest.TestCase):
         self.assertEqual(f("第二章", 2), "第二章")
 
 
+class TestRewritePrompt(unittest.TestCase):
+    """改写提示必须携带原始创作要求（2026-11-25 实测缺陷）。
+
+    旧实现只给「上一稿 + 扣分点」，req['task'] 在改写轮里彻底丢失：
+    模型不知道该写什么，只能据上一稿瞎猜，改写稿容易跑题或把关键情节改没。
+    """
+
+    REQ = {
+        "project": "t",
+        "chapter_no": 3,
+        "task": "主角雪夜回家发现母亲病重，情绪克制",
+        "words": 900,
+        "target_score": 90,
+    }
+
+    def test_keeps_original_task(self):
+        from gui.writing_service import _build_rewrite_user
+        out = _build_rewrite_user("", self.REQ, 85.0, 90, ["一致性不足"], [], {}, "上一稿正文")
+        self.assertIn("母亲病重", out, "改写提示丢失了原始创作要求")
+        self.assertIn("900", out, "改写提示丢失了目标字数")
+        self.assertIn("上一稿正文", out, "改写提示丢失了上一稿全文")
+        self.assertIn("85.0", out, "改写提示丢失了上一稿得分")
+
+    def test_keeps_quality_issues(self):
+        from gui.writing_service import _build_rewrite_user
+        issues = [{"detail": "章节字数不足"}, "对话占比偏低"]
+        out = _build_rewrite_user("", self.REQ, 70.0, 90, ["一致性不足"], issues, {}, "正文")
+        self.assertIn("章节字数不足", out)
+        self.assertIn("对话占比偏低", out)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1244,11 +1244,17 @@ def _build_rewrite_user(prev_user: str, req: dict, score: float, target: int,
             problems.append(f"[质量] {issue}")
 
     problem_text = "\n".join(f"- {p}" for p in problems) if problems else "- 整体一致性不足"
+    # 2026-11-25 实测缺陷：旧实现只给「上一稿 + 扣分点」，**原始创作要求
+    # （req['task']）在改写轮里彻底丢失**。模型不知道该写什么，只能据上一稿
+    # 瞎猜，改写稿容易跑题、甚至把关键情节改没。prev_user 参数当时也没用上。
     return (
-        f"上一稿一致性 {score:.1f}/100（目标 {target}），需要改写。\n"
-        f"主要问题：\n{problem_text}\n\n"
-        f"请在保持剧情连贯的前提下重写第{req['chapter_no']}章，"
-        f"重点改善上述问题。目标字数约{req['words']}字。\n\n"
+        f"你在改写第{req['chapter_no']}章。\n\n"
+        f"【原始创作要求（务必遵守，不要改动核心情节）】\n{req['task']}\n"
+        f"【目标字数】约{req['words']}字\n\n"
+        f"【上一稿得分】一致性 {score:.1f}/100（目标 {target}）\n"
+        f"【需要改善的问题】\n{problem_text}\n\n"
+        f"请在**保留原始创作要求所定情节**的前提下改写，"
+        f"重点解决上面的问题；不要新增无关支线，不要把已写好的关键场景删掉。\n\n"
         f"上一稿全文：\n{content}"
     )
 
