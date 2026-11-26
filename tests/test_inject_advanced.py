@@ -433,7 +433,6 @@ class TestGenrePackDialogueStyleRendered(unittest.TestCase):
     """
 
     def test_string_form_dialogue_style(self):
-        from scripts import inject  # noqa: F401  (import 由 conftest 保证)
         gp = {"language_rules": {"dialogue_style": "主角台词短硬，反派有身份感。"}}
         out = inject.render_genre_pack(gp)
         self.assertIn("### 对话风格", out)
@@ -444,20 +443,17 @@ class TestGenrePackDialogueStyleRendered(unittest.TestCase):
             "dominant_subtype": "极致冲突短平快",
             "note": "对白短促有力",
         }}}
-        from scripts import inject
         out = inject.render_genre_pack(gp)
         self.assertIn("极致冲突短平快", out)
         self.assertIn("对白短促有力", out)
 
     def test_drift_guard_rendered(self):
-        from scripts import inject
         gp = {"language_rules": {"drift_guard": "不要把电竞写成玄幻。"}}
         out = inject.render_genre_pack(gp)
         self.assertIn("### 禁止漂移", out)
         self.assertIn("不要把电竞写成玄幻", out)
 
     def test_empty_values_add_no_heading(self):
-        from scripts import inject
         out = inject.render_genre_pack({"language_rules": {}})
         self.assertNotIn("### 对话风格", out)
         self.assertNotIn("### 禁止漂移", out)
@@ -474,14 +470,12 @@ class TestCommercialObsRendersAllFields(unittest.TestCase):
     """
 
     def test_confidence_note_rendered(self):
-        from scripts import inject
         co = {"payoff_density_note": "估计值：基于采样章类型学，非全书统计。"}
         out = inject.render_commercial_obs(co)
         self.assertIn("数据说明", out)
         self.assertIn("估计值", out)
 
     def test_paywall_rendered(self):
-        from scripts import inject
         co = {"paywall": {"position_chapter": 12,
                           "cliffhanger_technique": "关系升温未确立处断章"}}
         out = inject.render_commercial_obs(co)
@@ -491,19 +485,16 @@ class TestCommercialObsRendersAllFields(unittest.TestCase):
 
     def test_update_rhythm_string_not_doubled(self):
         """数字写成字符串时不能拼出「日更 更」。"""
-        from scripts import inject
         co = {"update_rhythm": {"chapters_per_day": "多为稳定日更"}}
         out = inject.render_commercial_obs(co)
         self.assertIn("多为稳定日更", out)
         self.assertNotIn("日更 更", out)
 
     def test_update_rhythm_int_formats_as_count(self):
-        from scripts import inject
         out = inject.render_commercial_obs({"update_rhythm": {"chapters_per_day": 2}})
         self.assertIn("每日 2 更", out)
 
     def test_retention_and_mistakes_rendered(self):
-        from scripts import inject
         co = {"retention_risk_points": ["多视角章连续超2章易掉主频"],
               "common_mistakes": ["开篇倒叙生平"]}
         out = inject.render_commercial_obs(co)
@@ -522,7 +513,6 @@ class TestStructureObsRendersParams(unittest.TestCase):
     """
 
     def test_all_rhythm_params_rendered(self):
-        from scripts import inject
         so = {"aggregate": {
             "hook_min_interval": 2,
             "climax_cycle": 15,
@@ -537,23 +527,55 @@ class TestStructureObsRendersParams(unittest.TestCase):
             self.assertIn(token, out)
 
     def test_common_mistakes_rendered(self):
-        from scripts import inject
         so = {"common_mistakes": ["每章都堆钩子导致疲劳"]}
         out = inject.render_structure_obs(so)
         self.assertIn("常见结构失误", out)
         self.assertIn("每章都堆钩子导致疲劳", out)
 
     def test_notes_rendered(self):
-        from scripts import inject
         so = {"aggregate": {"notes": "样本来自开篇、中段与终局附近，非全量"}}
         out = inject.render_structure_obs(so)
         self.assertIn("结构说明", out)
         self.assertIn("非全量", out)
 
     def test_empty_aggregate_adds_no_heading(self):
-        from scripts import inject
         out = inject.render_structure_obs({"aggregate": {}})
         self.assertNotIn("### 结构参数", out)
+
+
+class TestDialogueRatioInjectedFromAsset(unittest.TestCase):
+    """写作 prompt 的「对话占比」必须用资产实测值（2026-11-26 实测缺陷）。
+
+    旧实现写死「对话应占正文 25% 以上」，而 voice-card 实测是 15.3%——
+    用固定值覆盖了对标作品的实际特征，生成文风必然偏离。
+    """
+
+    def _base_voice(self, ratio=None):
+        v = {
+            "meta": {"title": "t", "genre": "xianxia"},
+            "narration": {"pov": "第三人称限知"},
+            "dialogue": {"character_voices": []},
+            "emotion_handling": {"mode": "体感"},
+            "banned": {"never_used_words": []},
+            "imagery": {},
+        }
+        if ratio is not None:
+            v["dialogue"]["dialogue_ratio"] = ratio
+        return v
+
+    def test_uses_measured_ratio(self):
+        out = inject.build_prompt(self._base_voice(0.1532), structure=None, commercial=None)
+        self.assertIn("15%", out)
+        self.assertNotIn("25% 以上", out, "仍然用了写死的 25%")
+
+    def test_accepts_percentage_value(self):
+        out = inject.build_prompt(self._base_voice(15.32), structure=None, commercial=None)
+        self.assertIn("15%", out)
+        self.assertNotIn("1532", out, "百分数被重复乘了 100")
+
+    def test_falls_back_when_no_ratio(self):
+        out = inject.build_prompt(self._base_voice(), structure=None, commercial=None)
+        self.assertIn("25% 以上", out, "无数据时应回退到通用建议")
 
 
 if __name__ == "__main__":

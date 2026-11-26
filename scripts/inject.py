@@ -721,10 +721,25 @@ def build_prompt(voice: dict, structure: dict | None, commercial: dict | None, g
    禁止凭空发明与资产无关的宏大比喻（刀剑/星辰/宫殿类）。
 5. **钩子收尾**：每章末尾按「钩子骨架」造一个钩子（悬念/打断/反转），不写流水账结尾。
 6. **检查禁忌**：成稿前自查「禁忌」清单，命中的词/句式一律替换。
-7. **对话占比**：网文强节奏，对话应占正文 25% 以上，避免大段叙述。
+7. **对话占比**：__DIALOGUE_RATIO_LINE__
 8. **技法运用**：如有「写作技法」一节，优先运用最强技法（TOP3），每个维度至少用 1 个技法。
 9. **自查评分**：写完后对照「二、角色声线」逐角色核对——每个出场角色的声线特征词是否真的用上了。
 """)
+
+    # 2026-11-26 实测缺陷：这条写死「对话应占正文 25% 以上」，而 voice-card
+    # 里的 dialogue_ratio 实测是 15.3%——用固定值覆盖了对标作品的实际特征，
+    # 生成出来的文风必然偏离。改为优先用资产实测值，无数据时才回退到通用建议。
+    _dl = voice.get("dialogue") or {}
+    _ratio = _dl.get("dialogue_ratio") if isinstance(_dl, dict) else None
+    if isinstance(_ratio, (int, float)) and _ratio > 0:
+        _pct = _ratio * 100 if _ratio <= 1 else _ratio
+        _low, _high = max(0, _pct - 5), min(100, _pct + 5)
+        _ratio_line = (f"对标作品实测对白约占 {_pct:.0f}%，"
+                       f"本章请控制在 {_low:.0f}%–{_high:.0f}% 之间，"
+                       f"避免大段纯叙述。")
+    else:
+        _ratio_line = "网文强节奏，对话应占正文 25% 以上，避免大段叙述。"
+    sections = [x.replace("__DIALOGUE_RATIO_LINE__", _ratio_line) for x in sections]
 
     return "\n\n---\n\n".join(sections)
 
