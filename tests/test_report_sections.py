@@ -87,6 +87,43 @@ class TestSectionStyleStructureCommercial(unittest.TestCase):
         self.assertIn("第三人称", out)
 
 
+class TestSectionStyleDialogue(unittest.TestCase):
+    """对白段三个关键指标必须渲染进报告（2026-11-26 实测缺陷）。
+
+    实测：资产里 dialogue_ratio=0.1532 明明有值，生成的报告里连「15.3%」
+    都找不到；tag_style / subtext_level 也一起丢失。而「对白占多少」是
+    对标写作时最该先知道的一件事。
+    """
+
+    def test_dialogue_ratio_rendered_as_percent(self):
+        section_style = report_mod.section_style
+        out = section_style({
+            "dialogue": {"dialogue_ratio": 0.1532, "tag_style": "少用引导语",
+                         "subtext_level": "直白"},
+        })
+        self.assertIn("15.3%", out)
+
+    def test_accepts_percentage_style_value(self):
+        """兼容按百分数存的旧数据（15.32），不应被再乘 100。"""
+        section_style = report_mod.section_style
+        out = section_style({"dialogue": {"dialogue_ratio": 15.32}})
+        self.assertIn("15.3%", out)
+
+    def test_tag_style_and_subtext_rendered(self):
+        section_style = report_mod.section_style
+        out = section_style({
+            "dialogue": {"tag_style": "少用引导语，靠动作区分",
+                         "subtext_level": "克制含蓄"},
+        })
+        self.assertIn("少用引导语", out)
+        self.assertIn("克制含蓄", out)
+
+    def test_missing_dialogue_block_is_safe(self):
+        section_style = report_mod.section_style
+        out = section_style({"narration": {"pov": "第三人称"}})
+        self.assertIn("第三人称", out)
+
+
 class TestBuildReport(unittest.TestCase):
     def test_full_report_structure(self):
         md = report_mod.build_report(_voice(), {"beats": []}, {"hooks": []})

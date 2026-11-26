@@ -175,6 +175,21 @@ def section_style(vc: dict) -> str:
     para = narr.get("paragraph") or {}
     if para.get("usage_of_single_line"):
         lines.append(f"- **单句成段用法**：{para['usage_of_single_line']}")
+    # 2026-11-26 实测缺陷：dialogue 段的对白占比 / 引导语风格 / 潜台词程度
+    # 三个关键指标从未被渲染。实测资产里 dialogue_ratio=0.1532 明明有值，
+    # 生成的报告里连「15.3%」都找不到——而「对白占多少」是对标写作时
+    # 最该先知道的一件事。
+    dl = vc.get("dialogue") or {}
+    if isinstance(dl, dict):
+        ratio = dl.get("dialogue_ratio")
+        if isinstance(ratio, (int, float)) and ratio > 0:
+            # 兼容小数（0.1532）与百分数（15.32）两种存法
+            pct = ratio * 100 if ratio <= 1 else ratio
+            lines.append(f"- **对白占比**：约 {pct:.1f}%")
+        if dl.get("tag_style"):
+            lines.append(f"- **引导语风格**：{dl['tag_style']}")
+        if dl.get("subtext_level"):
+            lines.append(f"- **潜台词程度**：{dl['subtext_level']}")
     eh = vc.get("emotion_handling") or {}
     if eh.get("mode"):
         lines.append(f"- **情绪写法模式**：{eh['mode']}")
