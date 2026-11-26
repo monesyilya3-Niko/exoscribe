@@ -88,9 +88,16 @@ describe('界面文案不得硬编码中文（2026-11-25 实测缺陷）', () =>
     const src: string = (mod as { default: string }).default
     const nl = String.fromCharCode(10)
     const offenders: string[] = []
+    let inBlockComment = false
     src.split(nl).forEach((line: string, i: number) => {
       const s = line.trim()
+      // 块注释状态机：{/* ... */} 跨多行时，中间的续行也要跳过。
+      if (inBlockComment) {
+        if (s.includes('*/')) inBlockComment = false
+        return
+      }
       if (s.startsWith('//') || s.startsWith('*') || s.startsWith('/*')) return
+      if (s.includes('{/*') && !s.includes('*/}')) { inBlockComment = true; return }
       if (s.endsWith('*/}') || s.endsWith('*/')) return
       if (line.indexOf("t('") >= 0 || line.indexOf('t("') >= 0) return
       const jsxText = /^[A-Za-z]*[一-鿿]/.test(s)

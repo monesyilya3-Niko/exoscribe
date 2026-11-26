@@ -1586,6 +1586,7 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
   system_disk_free: { 'zh-CN': '剩余可用：', 'en-US': 'Free space: ' },
   system_disk_volume: { 'zh-CN': '（卷总容量', 'en-US': '(volume total ' },
   system_disk_low_warning: { 'zh-CN': '磁盘剩余空间不足 500MB，分析大书或导出可能失败，请及时清理。', 'en-US': 'Less than 500MB free. Analyzing a large book or exporting may fail — please free up space.' },
+  pipe_detail_expand: { 'zh-CN': '展开逐项明细（共 {n} 行）', 'en-US': 'Show full detail ({n} lines)' },
   home_stale_warning: { 'zh-CN': '数据刷新失败，下面显示的是上次成功加载的数据：', 'en-US': 'Refresh failed; showing the last successfully loaded data: ' },
   home_refresh_retry: { 'zh-CN': '重试', 'en-US': 'Retry' },
   studio_copy: { 'zh-CN': '复制', 'en-US': 'Copy' },

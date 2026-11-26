@@ -1,6 +1,10 @@
 // M2 写作工作台：一屏三栏沉浸创作室（Studio）+ 专业工坊流水线（Pipeline）。
 import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react'
+import Accordion from '@mui/material/Accordion'
+import AccordionDetails from '@mui/material/AccordionDetails'
+import AccordionSummary from '@mui/material/AccordionSummary'
 import Box from '@mui/material/Box'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import ContextHelpButton from './ContextHelpButton'
 import InlineGuide from './InlineGuide'
 import ChapterEditor from './ChapterEditor'
@@ -888,15 +892,30 @@ function ScorePanel() {
           </Typography>
           <Box sx={{ mt: 1 }}>
             <Typography variant="caption" color="text.secondary">{t('pipe_five_dims', '五维明细：')}</Typography>
-            {result.consistency.details.slice(0, 8).map((d, i) => (
-              <Typography key={i} variant="body2" sx={{ fontSize: 12 }}>{d}</Typography>
-            ))}
-            {/* P2-F17：截断时提示剩余条数 */}
-            {result.consistency.details.length > 8 && (
-              <Typography variant="caption" color="text.secondary">
-                {t('pipe_more_hidden', '还有 {n} 条未显示').replace('{n}', String(result.consistency.details.length - 8))}
-              </Typography>
-            )}
+            {/* 2026-11-25 实测缺陷：旧实现只渲染 details.slice(0, 8)。一个典型的
+                14 行明细里，第 [1][2] 维就占满前 8 行，于是「[4] 禁忌 20.0 —
+                禁忌词表为空，跳过检查」这条**没检查就给满分**的说明被截断，
+                用户看到 100 分制总分却不知道其中 20 分是跳过的。
+                现在：维度汇总行（[N] 开头）全部显示，分项明细折叠展开。 */}
+            {result.consistency.details
+              .filter((d: string) => d.trim().startsWith('['))
+              .map((d: string, i: number) => (
+                <Typography key={`sum-${i}`} variant="body2" sx={{ fontSize: 12, fontWeight: 600 }}>{d}</Typography>
+              ))}
+            <Accordion disableGutters>
+              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                <Typography variant="caption" color="text.secondary">
+                  {t('pipe_detail_expand', '展开逐项明细（共 {n} 行）').replace('{n}', String(result.consistency.details.length))}
+                </Typography>
+              </AccordionSummary>
+              <AccordionDetails sx={{ pt: 0 }}>
+                {result.consistency.details
+                  .filter((d: string) => !d.trim().startsWith('['))
+                  .map((d: string, i: number) => (
+                    <Typography key={`det-${i}`} variant="body2" sx={{ fontSize: 12 }}>{d}</Typography>
+                  ))}
+              </AccordionDetails>
+            </Accordion>
           </Box>
           {result.quality.issues.length > 0 && (
             <Box sx={{ mt: 1 }}>
