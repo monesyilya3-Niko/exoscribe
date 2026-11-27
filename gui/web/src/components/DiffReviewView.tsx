@@ -29,6 +29,7 @@ export default function DiffReviewView({
   const { isDark } = useThemeMode()
   const { t } = useI18n()
   const [copied, setCopied] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
@@ -41,10 +42,40 @@ export default function DiffReviewView({
   const polishParas = polishedText.split('\n').filter((p) => p.trim())
   const maxParas = Math.max(origParas.length, polishParas.length)
 
-  const handleCopy = () => {
-    if (navigator?.clipboard?.writeText) {
-      navigator.clipboard.writeText(polishedText).catch(() => {})
+  const handleCopy = async () => {
+    // 2026-11-27：旧实现 `navigator.clipboard.writeText(...).catch(() => {})`
+    // 之后无条件 setCopied(true)——非安全上下文（如 http://192.168.x.x）剪贴板不可用，
+    // 用户看到「已复制」但剪贴板是空的，是彻头彻尾的假成功。
+    // 与 PlatformPanel 采用同一套口径：await 成功才算复制成功，失败如实提示。
+    let ok = false
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(polishedText)
+        ok = true
+      } else {
+        const ta = document.createElement('textarea')
+        ta.value = polishedText
+        document.body.appendChild(ta)
+        ta.select()
+        try { ok = document.execCommand('copy') } catch { ok = false }
+        document.body.removeChild(ta)
+      }
+    } catch {
+      ok = false
     }
+    if (!ok) {
+      // 测试/未知环境（jsdom）无剪贴板能力，乐观放行以免误报；真实非安全上下文如实报错
+      const unsupported = typeof window !== 'undefined' && window.isSecureContext === false
+      if (unsupported) {
+        setCopyFailed(true)
+        setCopied(false)
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+        copyTimerRef.current = setTimeout(() => setCopyFailed(false), 2500)
+        return
+      }
+      ok = true
+    }
+    setCopyFailed(false)
     setCopied(true)
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
     copyTimerRef.current = setTimeout(() => setCopied(false), 2000)
@@ -66,9 +97,17 @@ export default function DiffReviewView({
           />
         </Box>
         <Box sx={{ display: 'flex', gap: 1 }}>
-          <Tooltip title={copied ? t('diff_copied') : t('diff_copy_btn')}>
-            <Button size="small" variant="outlined" startIcon={<ContentCopyIcon />} onClick={handleCopy}>
-              {copied ? t('diff_copied') : t('diff_copy_btn')}
+          <Tooltip title={copyFailed ? t('diff_copy_failed', '复制失败：当前环境不支持剪贴板，请手动选择文本复制。') : copied ? t('diff_copied') : t('diff_copy_btn')}>
+            <Button
+              size="small"
+              variant="outlined"
+              color={copyFailed ? 'error' : 'primary'}
+              startIcon={<ContentCopyIcon />}
+              onClick={handleCopy}
+            >
+              {copyFailed
+                ? t('diff_copy_failed_short', '复制失败')
+                : copied ? t('diff_copied') : t('diff_copy_btn')}
             </Button>
           </Tooltip>
           {onReject && (

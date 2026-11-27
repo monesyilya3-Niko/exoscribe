@@ -29,12 +29,18 @@ export default function StylePanel() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  // 2026-11-27：旧实现 loadStyles 失败被 `catch { /* ignore */ }` 吞掉，
+  // 风格库 Tab 于是显示「暂无风格卡」——用户会以为自己的卡丢了，实际是加载失败。
+  const [loadError, setLoadError] = useState('')
 
   const loadStyles = async () => {
     try {
       const data = await styleApi.list()
       setStyles((data.styles ?? []) as StyleCard[])
-    } catch { /* ignore */ }
+      setLoadError('')
+    } catch (e) {
+      setLoadError(friendlyError(e))
+    }
   }
 
   useEffect(() => { loadStyles() }, [])
@@ -180,7 +186,12 @@ export default function StylePanel() {
 
       {tab === 'library' && (
         <Box>
-          {styles.length === 0 && (
+          {loadError && (
+            <Alert severity="warning" sx={{ mb: 1 }}>
+              {t('style_library_load_failed', '风格库加载失败：')}{loadError}
+            </Alert>
+          )}
+          {styles.length === 0 && !loadError && (
             <Alert severity="info">
               {t('style_library_empty', '暂无风格卡，请先在「风格分析」中创建')}
             </Alert>

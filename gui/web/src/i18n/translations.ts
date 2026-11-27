@@ -843,6 +843,18 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '已复制！',
     'en-US': 'Copied!',
   },
+  diff_copy_failed: {
+    'zh-CN': '复制失败：当前环境不支持剪贴板，请手动选择文本复制。',
+    'en-US': 'Copy failed: clipboard unavailable. Please select the text manually.',
+  },
+  diff_copy_failed_short: {
+    'zh-CN': '复制失败',
+    'en-US': 'Copy failed',
+  },
+  style_library_load_failed: {
+    'zh-CN': '风格库加载失败：',
+    'en-US': 'Failed to load style library: ',
+  },
   diff_reject_btn: {
     'zh-CN': '放弃改动',
     'en-US': 'Discard',

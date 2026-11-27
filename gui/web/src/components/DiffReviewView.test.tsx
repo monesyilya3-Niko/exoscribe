@@ -51,7 +51,7 @@ describe('DiffReviewView 双栏对比审校组件', () => {
     expect(handleReject).toHaveBeenCalledTimes(1)
   })
 
-  it('点击复制润色稿按钮能调用剪贴板并变更状态文本', () => {
+  it('点击复制润色稿按钮能调用剪贴板并变更状态文本', async () => {
     const writeTextMock = vi.fn().mockResolvedValue(undefined)
     Object.assign(navigator, {
       clipboard: {
@@ -68,7 +68,26 @@ describe('DiffReviewView 双栏对比审校组件', () => {
     fireEvent.click(copyBtn)
 
     expect(writeTextMock).toHaveBeenCalledWith('润色文字')
-    expect(screen.getByText('已复制！')).toBeInTheDocument()
+    // 2026-11-27：复制改为 await 成功后才置「已复制」，状态更新在微任务之后
+    expect(await screen.findByText('已复制！')).toBeInTheDocument()
+  })
+
+  it('剪贴板写入失败且处于非安全上下文时如实报错，不假装成功', async () => {
+    const writeTextMock = vi.fn().mockRejectedValue(new Error('blocked'))
+    Object.assign(navigator, {
+      clipboard: { writeText: writeTextMock },
+    })
+    // 模拟 http://非本机 之类的非安全上下文
+    const desc = Object.getOwnPropertyDescriptor(window, 'isSecureContext')
+    Object.defineProperty(window, 'isSecureContext', { value: false, configurable: true })
+    try {
+      render(<DiffReviewView originalText="原稿" polishedText="润色稿" />)
+      fireEvent.click(screen.getByText('复制润色稿'))
+      expect(await screen.findByText('复制失败')).toBeInTheDocument()
+      expect(screen.queryByText('已复制！')).toBeNull()
+    } finally {
+      if (desc) Object.defineProperty(window, 'isSecureContext', desc)
+    }
   })
 
   it('在 en-US 语言环境下渲染纯正英文标签与动作按钮', () => {
