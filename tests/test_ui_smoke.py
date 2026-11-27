@@ -229,10 +229,15 @@ class TestUiSmokeFlows(unittest.TestCase):
 
     def test_flows_target_known_workbenches(self):
         """FLOWS.workbench 存的是**左导航显示名**（冒烟要按名字点击），
-        必须与 WORKBENCHES 的 label 对得上。"""
+        必须与 WORKBENCHES 的 label 对得上。
+
+        例外：`管理后台` 需要登录才能进，所以不在 WORKBENCHES 遍历清单里，
+        但允许它出现在功能流中（由 requires_admin + 预置密码支撑）。
+        """
         import ui_smoke
 
         labels = {wb["label"] for wb in ui_smoke.WORKBENCHES}
+        labels.add("管理后台")  # 仅功能流可用，见上
         for flow in ui_smoke.FLOWS:
             self.assertIn(flow["workbench"], labels,
                           f"FLOWS 指向不存在的导航项「{flow['workbench']}」")
@@ -259,7 +264,7 @@ class TestUiSmokeFlows(unittest.TestCase):
     def test_flow_coverage_is_not_trivial(self):
         import ui_smoke
 
-        self.assertGreaterEqual(len(ui_smoke.FLOWS), 12,
+        self.assertGreaterEqual(len(ui_smoke.FLOWS), 13,
                                 "功能流数量骤降，检查是否被误删")
         covered = {f["workbench"] for f in ui_smoke.FLOWS}
         self.assertGreaterEqual(len(covered), 4,

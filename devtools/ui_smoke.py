@@ -268,6 +268,21 @@ FLOWS: list[dict[str, Any]] = [
             ("wait_any", ["合规检查结果", "合规", "不合规"]),
         ],
     },
+    {
+        # 管理后台是唯一需要登录的工作台，此前完全没进过冒烟。
+        # 隔离模式下管理员已在起服务前预置为已知密码（见 _prepare_admin_password）。
+        "name": "管理后台登录可见仪表盘",
+        "workbench": "管理后台",
+        "tab": None,
+        "requires_admin": True,
+        "steps": [
+            ("fill", "用户名", "admin"),
+            ("fill", "密码", "{ADMIN_PW}"),
+            # 按钮文案是「登 录」（中间一个空格，MUI 排版习惯），用正则容忍空白
+            ("click_regex_button", r"登\s*录"),
+            ("wait_text_long", ("系统仪表盘", 30_000)),
+        ],
+    },
 ]
 
 
@@ -323,6 +338,42 @@ def _has_books(port: int) -> bool:
             return int(data.get("total") or 0) > 0
     except (urllib.error.URLError, OSError, ValueError):
         return False
+
+
+def _prepare_admin_password(data_dir: str) -> str | None:
+    """在**服务启动前**把管理员账号建好并设成已知密码。
+
+    为什么必须前置：
+    - 服务启动时会 ensure_initialized()，首次创建返回随机初始密码且只打到 stdout，
+      冒烟拿不到；而且它会置 must_change_password=True，登录后会被强制改密。
+    - 所以在这里先建账号、再用 change_password 把「必须改密」旗标清掉。
+    返回可用密码；失败返回 None（管理后台流会 SKIP）。
+    """
+    script = (
+        "import os, sys\n"
+        "from gui import admin\n"
+        "pw = admin.ensure_initialized()\n"
+        "if pw is None:\n"
+        "    print('EXISTS')\n"
+        "    sys.exit(2)\n"
+        "admin.change_password('admin', pw, 'SmokeAdmin#2026', '127.0.0.1')\n"
+        "print('OK')\n"
+    )
+    env = dict(os.environ)
+    env["XUAN_DATA_DIR"] = data_dir
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    try:
+        r = subprocess.run(  # noqa: S603 - 固定解释器与本仓库模块
+            [sys.executable, "-c", script],
+            cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=60,
+        )
+    except (subprocess.SubprocessError, OSError) as exc:
+        print(f"[ui-smoke] 管理员预置失败：{exc}")
+        return None
+    if "OK" in (r.stdout or ""):
+        return "SmokeAdmin#2026"
+    print(f"[ui-smoke] 管理员预置未成功（stdout={r.stdout!r} stderr={r.stderr[:200]!r}）")
+    return None
 
 
 def _seed_isolated(port: int) -> None:
@@ -405,11 +456,14 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
     # 隔离模式：把数据目录指到临时目录（XUAN_DATA_DIR），
     # 这样就能安全地跑**写操作**（新建作品、保存章节、导出）而不碰用户真实数据。
     tmpdir: str | None = None
+    admin_pw: str | None = None
     if isolated:
         import tempfile
         tmpdir = tempfile.mkdtemp(prefix="novellab_uismoke_")
         env["XUAN_DATA_DIR"] = tmpdir
         print(f"[ui-smoke] 隔离数据目录：{tmpdir}")
+        # 必须在起服务之前建管理员（服务启动时才会做一次性初始化）
+        admin_pw = _prepare_admin_password(tmpdir)
 
     proc = subprocess.Popen(  # noqa: S603 - 固定解释器与本仓库模块
         [sys.executable, "-m", "gui.launch", "--port", str(port), "--server"],
@@ -440,13 +494,38 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
             console_errors: list[str] = []
             page_errors: list[str] = []
             failed_requests: list[str] = []
+            # 浏览器会把任何 4xx 响应记成 console.error（"Failed to load resource"）。
+            # 我们对「预期内的 4xx」（如登录前 /api/admin/me 的 401）做了白名单，
+            # 这里记下条数，评估 console 时抵消掉同样数量的泛化网络错误。
+            expected_net_errors = [0]
 
-            page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+            def _on_console(m: Any) -> None:
+                if m.type == "error":
+                    console_errors.append(m.text)
+
+            page.on("console", _on_console)
             page.on("pageerror", lambda e: page_errors.append(str(e)))
 
             def _on_response(resp: Any) -> None:
-                if resp.status >= 400 and "/api/" in resp.url:
-                    failed_requests.append(f"{resp.status} {resp.url}")
+                if resp.status < 400 or "/api/" not in resp.url:
+                    return
+                # 登录前探测 /api/admin/me 拿 401 是**预期行为**（未登录），
+                # 把它算成失败会让管理后台流永远红。只放行这一条。
+                if resp.status == 401 and resp.url.rstrip("/").endswith("/api/admin/me"):
+                    expected_net_errors[0] += 1
+                    return
+                failed_requests.append(f"{resp.status} {resp.url}")
+
+            def _real_console_errors() -> list[str]:
+                """扣掉与白名单 4xx 对应的泛化网络错误后，真正需要关注的 console 错误。"""
+                out: list[str] = []
+                budget = expected_net_errors[0]
+                for msg in console_errors:
+                    if "Failed to load resource" in msg and budget > 0:
+                        budget -= 1
+                        continue
+                    out.append(msg)
+                return out
 
             page.on("response", _on_response)
 
@@ -488,9 +567,10 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
                     row["ok"] = False
                     row["issues"].append(f"进入工作台失败：{type(exc).__name__}: {exc}")
 
-                if console_errors:
+                real_console = _real_console_errors()
+                if real_console:
                     row["ok"] = False
-                    row["issues"].append(f"console.error ×{len(console_errors)}：{console_errors[:3]}")
+                    row["issues"].append(f"console.error ×{len(real_console)}：{real_console[:3]}")
                 if page_errors:
                     row["ok"] = False
                     row["issues"].append(f"未捕获异常 ×{len(page_errors)}：{page_errors[:3]}")
@@ -551,9 +631,10 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
                         sub["ok"] = False
                         sub["issues"].append(f"切换失败：{type(exc).__name__}: {exc}")
 
-                    if console_errors:
+                    real_console = _real_console_errors()
+                    if real_console:
                         sub["ok"] = False
-                        sub["issues"].append(f"console.error ×{len(console_errors)}：{console_errors[:3]}")
+                        sub["issues"].append(f"console.error ×{len(real_console)}：{real_console[:3]}")
                     if page_errors:
                         sub["ok"] = False
                         sub["issues"].append(f"未捕获异常 ×{len(page_errors)}：{page_errors[:3]}")
@@ -592,6 +673,10 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
                     print(f"[ui-smoke] ≡ {flow['name']:<12} SKIP（需要 --isolated 才跑写操作）")
                     report.append({"flow": flow["name"], "ok": True, "skipped": True})
                     continue
+                if flow.get("requires_admin") and not admin_pw:
+                    print(f"[ui-smoke] ≡ {flow['name']:<12} SKIP（管理员未预置）")
+                    report.append({"flow": flow["name"], "ok": True, "skipped": True})
+                    continue
 
                 try:
                     page.get_by_role("button", name=flow["workbench"], exact=False).first.click(timeout=8_000)
@@ -602,7 +687,10 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
                     for step in flow["steps"]:
                         kind = step[0]
                         if kind == "fill":
-                            page.get_by_label(step[1], exact=False).first.fill(step[2])
+                            value = step[2]
+                            if value == "{ADMIN_PW}":
+                                value = admin_pw or ""
+                            page.get_by_label(step[1], exact=False).first.fill(value)
                         elif kind == "fill_placeholder":
                             page.get_by_placeholder(step[1], exact=False).first.fill(step[2])
                         elif kind == "click":
@@ -739,9 +827,10 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
                     row_f["ok"] = False
                     row_f["issues"].append(f"流程失败：{type(exc).__name__}: {exc}")
 
-                if console_errors:
+                real_console = _real_console_errors()
+                if real_console:
                     row_f["ok"] = False
-                    row_f["issues"].append(f"console.error ×{len(console_errors)}：{console_errors[:3]}")
+                    row_f["issues"].append(f"console.error ×{len(real_console)}：{real_console[:3]}")
                 if page_errors:
                     row_f["ok"] = False
                     row_f["issues"].append(f"未捕获异常 ×{len(page_errors)}：{page_errors[:3]}")
@@ -816,9 +905,10 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
                     row_n["ok"] = False
                     row_n["issues"].append(f"窄屏进入失败：{type(exc).__name__}: {exc}")
 
-                if console_errors:
+                real_console = _real_console_errors()
+                if real_console:
                     row_n["ok"] = False
-                    row_n["issues"].append(f"console.error ×{len(console_errors)}：{console_errors[:2]}")
+                    row_n["issues"].append(f"console.error ×{len(real_console)}：{real_console[:2]}")
                 if page_errors:
                     row_n["ok"] = False
                     row_n["issues"].append(f"未捕获异常 ×{len(page_errors)}：{page_errors[:2]}")
