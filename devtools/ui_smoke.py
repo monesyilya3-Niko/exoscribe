@@ -206,6 +206,37 @@ FLOWS: list[dict[str, Any]] = [
             ("click_download", ("立即下载", 500)),
         ],
     },
+    {
+        # 离线量化拆解：全程本地（不烧 token、不联网），是拆书主链路里能安全自动化的一段。
+        # 跑通说明「采样 → 量化 → Pass 投喂包」这条真链路可用。
+        "name": "离线量化拆解跑通",
+        "workbench": "分析拆书",
+        "tab": "导入",
+        "requires_books": True,
+        "steps": [
+            ("click_first_library_book", None),
+            ("wait_regex", r"第\s*1\s*章"),
+            ("click_tab", "进度"),
+            ("click", "运行离线量化拆解"),
+            ("wait_text", "离线接管拆书工作台"),
+            ("wait_text", "第一步：选择拆书阶段"),
+        ],
+    },
+    {
+        # 写作台最核心的写入链路：选工程 → 写正文 → 保存并入库。
+        # 只有隔离模式跑（会真的往写作项目里写文件）。
+        "name": "写作台保存章节入库",
+        "workbench": "辅助写作",
+        "tab": None,
+        "requires_isolated": True,
+        "steps": [
+            ("select_mui_option", ("当前小说", "冒烟工程")),
+            ("type_into_editor", "林渊把刀往桌上一搁，铜钱滚了一地。\n“你数。”他说。\n掌柜的手停在半空。"),
+            # 保存成功的提示是 Snackbar，autoHideDuration=3000ms——
+            # 必须点完立刻轮询，慢一步就抓不到了（曾因此误判成失败）。
+            ("click_and_wait_text", ("保存并入库", "已入库")),
+        ],
+    },
 ]
 
 
@@ -389,6 +420,17 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
             page.on("response", _on_response)
 
             page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle", timeout=60_000)
+
+            # 首启向导（onboarding）会在全新库/新浏览器配置下弹出并**挡住全屏交互**。
+            # 冒烟要测的是工作台本身，先把向导关掉；关不掉就说明它确实卡住了页面，记为失败线索。
+            try:
+                wizard = page.get_by_role("dialog").filter(has_text="跳过")
+                if wizard.count() > 0:
+                    page.get_by_role("button", name="跳过", exact=False).first.click(timeout=5_000)
+                    page.wait_for_timeout(600)
+                    print("[ui-smoke] 已关闭首启向导")
+            except Exception:  # noqa: BLE001 - 关不掉不致命，后续交互会暴露真实问题
+                pass
 
             for wb in WORKBENCHES:
                 console_errors.clear()
@@ -576,6 +618,34 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
                         elif kind == "click_tab":
                             page.get_by_role("tab", name=step[1], exact=False).first.click(timeout=8_000)
                             page.wait_for_timeout(2_500)
+                        elif kind == "select_mui_option":
+                            # MUI Select 不是原生 <select>，只能点开下拉再点选项
+                            field_label, option = step[1]
+                            page.get_by_label(field_label, exact=False).first.click(timeout=8_000)
+                            page.wait_for_timeout(600)
+                            page.get_by_role("option", name=option, exact=False).first.click(timeout=8_000)
+                            page.wait_for_timeout(2_000)
+                        elif kind == "type_into_editor":
+                            # Tiptap 是 contenteditable，点进去直接 type
+                            editor = page.locator("[contenteditable='true']").first
+                            editor.click(timeout=8_000)
+                            page.wait_for_timeout(300)
+                            page.keyboard.type(step[1], delay=8)
+                            page.wait_for_timeout(500)
+                        elif kind == "click_and_wait_text":
+                            # 用于只在 Snackbar 里出现一下的瞬时反馈（默认 3s 就消失）。
+                            # 点完立刻轮询，最多等 3 秒，抓到即过。
+                            btn_name, expect = step[1]
+                            page.get_by_role("button", name=btn_name, exact=False).first.click(timeout=8_000)
+                            seen = False
+                            for _ in range(30):
+                                if expect in page.inner_text("body"):
+                                    seen = True
+                                    break
+                                page.wait_for_timeout(100)
+                            if not seen:
+                                row_f["ok"] = False
+                                row_f["issues"].append(f"点击「{btn_name}」后 3 秒内没出现「{expect}」")
                         elif kind == "wait_min_chars":
                             page.wait_for_timeout(2_000)
                             body = _strip_chrome(page.inner_text("body"), [])
@@ -585,7 +655,6 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
                                     f"正文只有 {len(body)} 字符（要求 ≥{step[1]}）——阅读区可能是空的"
                                 )
                         elif kind == "click_download":
-                            # 必须真的产生下载，且字节数达到下限——否则「点了导出没文件」
                             btn_name, min_bytes = step[1]
                             try:
                                 with page.expect_download(timeout=45_000) as dl_info:

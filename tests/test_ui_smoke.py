@@ -221,7 +221,10 @@ class TestUiSmokeFlows(unittest.TestCase):
         """每条流必须至少有一个「等待结果」的断言，否则点完就过，等于没验证。"""
         import ui_smoke
 
-        assertion_kinds = {"wait_text", "wait_any", "wait_regex", "wait_min_chars"}
+        assertion_kinds = {
+            "wait_text", "wait_any", "wait_regex", "wait_min_chars",
+            "click_download", "click_and_wait_text",
+        }
         for flow in ui_smoke.FLOWS:
             kinds = [s[0] for s in flow["steps"]]
             self.assertTrue(
@@ -236,7 +239,7 @@ class TestUiSmokeFlows(unittest.TestCase):
     def test_flow_coverage_is_not_trivial(self):
         import ui_smoke
 
-        self.assertGreaterEqual(len(ui_smoke.FLOWS), 7,
+        self.assertGreaterEqual(len(ui_smoke.FLOWS), 10,
                                 "功能流数量骤降，检查是否被误删")
         covered = {f["workbench"] for f in ui_smoke.FLOWS}
         self.assertGreaterEqual(len(covered), 4,
@@ -251,6 +254,7 @@ class TestUiSmokeFlows(unittest.TestCase):
             "click_first_library_book", "click_missing_book",
             "wait_text", "wait_regex", "wait_min_chars", "wait_any",
             "click_regex_button", "click_tab", "click_download",
+            "select_mui_option", "type_into_editor", "click_and_wait_text",
         }
         for flow in ui_smoke.FLOWS:
             for step in flow["steps"]:
