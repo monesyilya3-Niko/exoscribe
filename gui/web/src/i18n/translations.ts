@@ -663,6 +663,14 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '源文件已被移动或删除，这本书无法再拆解——请重新导入，或在管理后台删除这条记录。',
     'en-US': 'The source file was moved or deleted, so this book can no longer be analyzed. Re-import it, or delete the entry in Administration.',
   },
+  quality_check_disabled_reason: {
+    'zh-CN': '请填写章节路径，或在下方粘贴章节正文后再检查',
+    'en-US': 'Enter a chapter path, or paste chapter text below before checking.',
+  },
+  quality_book_disabled_reason: {
+    'zh-CN': '请选择或填写要体检的书目目录',
+    'en-US': 'Pick or type the book directory to audit.',
+  },
   analysis_import_batch_hint: {
     'zh-CN': '支持批量：一次拖入多个 .txt/.md 自动队列导入',
     'en-US': 'Batch supported: drop multiple .txt/.md files for queued import',

@@ -26,6 +26,7 @@ import QcVisuals from './QcVisuals'
 import MarkdownReport from './MarkdownReport'
 import PoisonCheckPanel from './PoisonCheckPanel'
 import EmptyState from './common/EmptyState'
+import DisabledTooltipButton from './common/DisabledTooltipButton'
 import { useI18n } from '../state/I18nContext'
 
 /**
@@ -218,9 +219,14 @@ function CheckPanel() {
           <MenuItem value="">{t('quality_check_option_none')}</MenuItem>
           {genrePacks.map((a) => <MenuItem key={a.id} value={a.id}>{a.name}</MenuItem>)}
         </TextField>
-        <Button variant="contained" onClick={doCheck} disabled={loading || (!target.trim() && !text.trim())}>
-          {loading ? <CircularProgress size={20} /> : t('quality_check_btn_start')}
-        </Button>
+        <DisabledTooltipButton
+          disabled={loading || (!target.trim() && !text.trim())}
+          disabledReason={t('quality_check_disabled_reason', '请填写章节路径，或在下方粘贴章节正文后再检查')}
+        >
+          <Button variant="contained" onClick={doCheck} disabled={loading || (!target.trim() && !text.trim())}>
+            {loading ? <CircularProgress size={20} /> : t('quality_check_btn_start')}
+          </Button>
+        </DisabledTooltipButton>
       </Box>
       <TextField
         label={t('quality_check_text_label')}
@@ -356,9 +362,14 @@ function BookQualityPanel() {
         <ProjectQuickSelect onPick={setTarget} />
         <TextField label={t('quality_book_target_label')} value={target} onChange={(e) => setTarget(e.target.value)} sx={{ minWidth: 320 }} size="small" />
         <PathPickerButton kind="dir" onPicked={setTarget} />
-        <Button variant="contained" onClick={doBook} disabled={!target.trim() || loading}>
-          {loading ? <CircularProgress size={20} /> : t('quality_book_btn_start')}
-        </Button>
+        <DisabledTooltipButton
+          disabled={!target.trim() || loading}
+          disabledReason={t('quality_book_disabled_reason', '请选择或填写要体检的书目目录')}
+        >
+          <Button variant="contained" onClick={doBook} disabled={!target.trim() || loading}>
+            {loading ? <CircularProgress size={20} /> : t('quality_book_btn_start')}
+          </Button>
+        </DisabledTooltipButton>
       </Box>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {result && (

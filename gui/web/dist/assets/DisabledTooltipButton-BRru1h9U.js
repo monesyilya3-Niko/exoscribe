@@ -1,0 +1,1 @@
+import{j as e,J as n}from"./vendor-BV2WgLsf.js";function p({disabled:i,disabledReason:t,children:r,placement:s="top"}){const o=i&&t?t:"";return e.jsx(n,{title:o,arrow:!0,placement:s,disableHoverListener:!o,children:e.jsx("span",{style:{display:"inline-flex"},children:r})})}export{p as D};
