@@ -323,6 +323,20 @@ function LibraryList() {
     }
   }
 
+  // 2026-11-27 实测：源文件已丢失的书点开必然 404（后端按 source_path 重载失败），
+  // 界面只留一句浏览器 console 报错，用户看到的就是「点了没反应」。
+  // 既然列表已经知道 source_missing，就直接在本地拦下并说明，不去打那个 404。
+  const doOpenGuarded = (b: LibraryBook) => {
+    if (b.sourceMissing) {
+      setOpenError(t(
+        'analysis_library_source_missing_tip',
+        '源文件已被移动或删除，这本书无法再拆解——请重新导入，或在管理后台删除这条记录。',
+      ))
+      return
+    }
+    void doOpen(b.bookId)
+  }
+
   if (!loadedOnce && items.length === 0) return null
   if (error) {
     return (
@@ -345,13 +359,13 @@ function LibraryList() {
             key={b.bookId}
             // 2026-11-05：列表项此前只有展示、点不动——用户看到书也切不回去，
             // 刷新页面后 book_id 只剩在这个列表里，等于找不回自己的书。
-            onClick={() => { if (book?.bookId !== b.bookId) void doOpen(b.bookId) }}
+            onClick={() => { if (book?.bookId !== b.bookId) doOpenGuarded(b) }}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault()
-                if (book?.bookId !== b.bookId) void doOpen(b.bookId)
+                if (book?.bookId !== b.bookId) doOpenGuarded(b)
               }
             }}
             sx={{

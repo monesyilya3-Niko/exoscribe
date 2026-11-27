@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -164,6 +165,33 @@ FLOWS: list[dict[str, Any]] = [
             ("wait_text", "PASS"),
         ],
     },
+    {
+        # 真实数据路径：库里没书时跳过（不算失败），有书时走「打开书 → 点章节 → 读原文」。
+        # 这条是唯一验证「书真的能打开、章节真的能读」的检查。
+        "name": "打开书并读章节",
+        "workbench": "分析拆书",
+        "tab": "导入",
+        "requires_books": True,
+        "steps": [
+            ("click_first_library_book", None),
+            ("wait_regex", r"第\s*1\s*章"),          # 左侧章节列表出现
+            ("click_regex_button", r"第\s*1\s*章"),  # 点第一章
+            ("click_tab", "原文阅读"),
+            ("wait_min_chars", 200),                 # 阅读区必须有实质正文
+        ],
+    },
+    {
+        # 守护「源文件丢失的书不该打出 404」：点它必须给可读提示，而不是静默失败。
+        # 库里没有这类书时跳过。
+        "name": "源文件丢失的书点开有提示",
+        "workbench": "分析拆书",
+        "tab": "导入",
+        "requires_missing_books": True,
+        "steps": [
+            ("click_missing_book", None),
+            ("wait_text", "源文件已被移动或删除"),
+        ],
+    },
 ]
 
 
@@ -207,6 +235,30 @@ def _strip_chrome(text: str, tab_labels: list[str]) -> str:
     for label in tab_labels:
         out = out.replace(label, " ")
     return "".join(out.split())
+
+
+def _has_books(port: int) -> bool:
+    """库里是否有已导入的书——决定依赖真实数据的流是跑还是跳过。"""
+    try:
+        with urllib.request.urlopen(  # noqa: S310 - 固定本机地址
+            f"http://127.0.0.1:{port}/api/books", timeout=10,
+        ) as r:
+            data = json.loads(r.read().decode("utf-8")).get("data") or {}
+            return int(data.get("total") or 0) > 0
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
+
+
+def _has_missing_books(port: int) -> bool:
+    """库里是否存在「源文件已丢失」的书——决定该流的跑/跳。"""
+    try:
+        with urllib.request.urlopen(  # noqa: S310 - 固定本机地址
+            f"http://127.0.0.1:{port}/api/books", timeout=10,
+        ) as r:
+            data = json.loads(r.read().decode("utf-8")).get("data") or {}
+            return any(b.get("source_missing") for b in (data.get("books") or []))
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
 
 
 def run(port: int, shots_dir: str | None) -> int:
@@ -364,6 +416,17 @@ def run(port: int, shots_dir: str | None) -> int:
                 page_errors.clear()
                 failed_requests.clear()
                 row_f: dict[str, Any] = {"flow": flow["name"], "ok": True, "issues": []}
+
+                # 真实数据前置条件：不满足就跳过（跳过不算失败，但会明说）
+                if flow.get("requires_books") and not _has_books(port):
+                    print(f"[ui-smoke] ≡ {flow['name']:<12} SKIP（库里没有书）")
+                    report.append({"flow": flow["name"], "ok": True, "skipped": True})
+                    continue
+                if flow.get("requires_missing_books") and not _has_missing_books(port):
+                    print(f"[ui-smoke] ≡ {flow['name']:<12} SKIP（库里没有源文件丢失的书）")
+                    report.append({"flow": flow["name"], "ok": True, "skipped": True})
+                    continue
+
                 try:
                     page.get_by_role("button", name=flow["workbench"], exact=False).first.click(timeout=8_000)
                     page.wait_for_timeout(900)
@@ -387,6 +450,47 @@ def run(port: int, shots_dir: str | None) -> int:
                             ).first
                             item.click(timeout=8_000)
                             page.wait_for_timeout(2_500)
+                        elif kind == "click_first_library_book":
+                            # 「已导入书目」里的书是 role=button 的 Box。
+                            # 必须跳过「源文件丢失」的书：它点开必然 404（那是另一条
+                            # 已修的 UX 路径，不该混进这条「书能不能读」的检查里）。
+                            books = page.get_by_role("button").filter(
+                                has_not_text="源文件丢失",
+                            ).filter(has_text="待拆").or_(
+                                page.get_by_role("button").filter(
+                                    has_not_text="源文件丢失",
+                                ).filter(has_text="已拆"),
+                            )
+                            target = books.first
+                            if target.count() == 0:
+                                raise RuntimeError("书单里没有可打开的（源文件在的）书")
+                            target.click(timeout=8_000)
+                            page.wait_for_timeout(3_000)
+                        elif kind == "click_missing_book":
+                            miss = page.get_by_role("button").filter(has_text="源文件丢失").first
+                            if miss.count() == 0:
+                                raise RuntimeError("书单里没有「源文件丢失」的书")
+                            miss.click(timeout=8_000)
+                            page.wait_for_timeout(2_000)
+                        elif kind == "wait_regex":
+                            page.wait_for_timeout(1_500)
+                            if not re.search(step[1], page.inner_text("body")):
+                                row_f["ok"] = False
+                                row_f["issues"].append(f"页面未匹配正则 {step[1]}")
+                        elif kind == "click_regex_button":
+                            page.get_by_role("button", name=re.compile(step[1])).first.click(timeout=8_000)
+                            page.wait_for_timeout(2_500)
+                        elif kind == "click_tab":
+                            page.get_by_role("tab", name=step[1], exact=False).first.click(timeout=8_000)
+                            page.wait_for_timeout(2_500)
+                        elif kind == "wait_min_chars":
+                            page.wait_for_timeout(2_000)
+                            body = _strip_chrome(page.inner_text("body"), [])
+                            if len(body) < int(step[1]):
+                                row_f["ok"] = False
+                                row_f["issues"].append(
+                                    f"正文只有 {len(body)} 字符（要求 ≥{step[1]}）——阅读区可能是空的"
+                                )
                         elif kind == "wait_text":
                             page.wait_for_timeout(1_500)
                             if step[1] not in page.inner_text("body"):

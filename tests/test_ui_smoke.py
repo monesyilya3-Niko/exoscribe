@@ -215,11 +215,12 @@ class TestUiSmokeFlows(unittest.TestCase):
         """每条流必须至少有一个「等待结果」的断言，否则点完就过，等于没验证。"""
         import ui_smoke
 
+        assertion_kinds = {"wait_text", "wait_any", "wait_regex", "wait_min_chars"}
         for flow in ui_smoke.FLOWS:
             kinds = [s[0] for s in flow["steps"]]
             self.assertTrue(
-                any(k in ("wait_text", "wait_any") for k in kinds),
-                f"{flow['name']} 没有结果断言（wait_text/wait_any），点完就算过——假的",
+                any(k in assertion_kinds for k in kinds),
+                f"{flow['name']} 没有结果断言（{sorted(assertion_kinds)}），点完就算过——假的",
             )
             self.assertTrue(
                 any(k.startswith("click") or k.startswith("fill") for k in kinds),
@@ -229,7 +230,7 @@ class TestUiSmokeFlows(unittest.TestCase):
     def test_flow_coverage_is_not_trivial(self):
         import ui_smoke
 
-        self.assertGreaterEqual(len(ui_smoke.FLOWS), 5,
+        self.assertGreaterEqual(len(ui_smoke.FLOWS), 7,
                                 "功能流数量骤降，检查是否被误删")
         covered = {f["workbench"] for f in ui_smoke.FLOWS}
         self.assertGreaterEqual(len(covered), 4,
@@ -239,11 +240,32 @@ class TestUiSmokeFlows(unittest.TestCase):
         """步骤类型必须在 runner 里真的实现过，拼错不能被静默吞掉。"""
         import ui_smoke
 
-        supported = {"fill", "fill_placeholder", "click", "click_listitem", "wait_text", "wait_any"}
+        supported = {
+            "fill", "fill_placeholder", "click", "click_listitem",
+            "click_first_library_book", "click_missing_book",
+            "wait_text", "wait_regex", "wait_min_chars", "wait_any",
+            "click_regex_button", "click_tab",
+        }
         for flow in ui_smoke.FLOWS:
             for step in flow["steps"]:
                 self.assertIn(step[0], supported,
                               f"{flow['name']} 用了未实现的步骤类型 {step[0]}")
+
+    def test_conditional_flows_declare_preconditions(self):
+        """依赖真实数据的流必须声明前置条件，否则在空库上会误报失败。"""
+        import ui_smoke
+
+        for flow in ui_smoke.FLOWS:
+            uses_data_steps = any(
+                s[0] in ("click_first_library_book", "click_missing_book")
+                for s in flow["steps"]
+            )
+            if uses_data_steps:
+                self.assertTrue(
+                    flow.get("requires_books") or flow.get("requires_missing_books"),
+                    f"{flow['name']} 依赖库里的书但没声明前置条件（requires_*），"
+                    "空库上会直接失败而不是跳过",
+                )
 
 
 if __name__ == "__main__":
