@@ -41,18 +41,23 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-# 工作台 → (导航按钮 data-testid 或可访问名, 期望出现的锚点文案)
-# 锚点用「页面上必须能看见的一行字」，避免只验空壳容器。
+# 工作台 → (导航显示名, 内容锚点)
+#
+# ⚠️ 锚点硬规则（与 SUBTABS 同一条）：**绝不能是任何导航文案或页签名**。
+# 左导航常驻页面，用导航文案当锚点必然命中 → 检查恒真。
+# 历史教训：本文件初版用的是「写作」「高级」「资产」「系统」「设置」「帮助」「分析」
+# 这类词——它们全是导航文案的子串（辅助写作/高级功能/资产库…），
+# 于是顶层检查其实只证明了「导航渲染出来了」（2026-11-27 窄屏排查时发现）。
 WORKBENCHES: list[dict[str, Any]] = [
-    {"key": "home", "label": "首页", "anchor": "暮冬念春"},
-    {"key": "analysis", "label": "分析拆书", "anchor": "分析"},
-    {"key": "writing", "label": "辅助写作", "anchor": "写作"},
-    {"key": "quality", "label": "质量检验", "anchor": "质检"},
-    {"key": "assets", "label": "资产库", "anchor": "资产"},
-    {"key": "advanced", "label": "高级功能", "anchor": "高级"},
-    {"key": "system", "label": "系统", "anchor": "系统"},
-    {"key": "settings", "label": "设置", "anchor": "设置"},
-    {"key": "help", "label": "帮助中心", "anchor": "帮助"},
+    {"key": "home", "label": "首页", "anchor": "使用旅程"},
+    {"key": "analysis", "label": "分析拆书", "anchor": "已导入书目"},
+    {"key": "writing", "label": "辅助写作", "anchor": "沉浸创作室"},
+    {"key": "quality", "label": "质量检验", "anchor": "章节路径（可选）"},
+    {"key": "assets", "label": "资产库", "anchor": "声线卡"},
+    {"key": "advanced", "label": "高级功能", "anchor": "题材蒸馏"},
+    {"key": "system", "label": "系统", "anchor": "数据统计"},
+    {"key": "settings", "label": "设置", "anchor": "界面偏好"},
+    {"key": "help", "label": "帮助中心", "anchor": "新手上路"},
 ]
 
 # 子页签：顶层能渲染 ≠ 子页签没坏。每条 (工作台, 页签文案, 内容锚点)。
@@ -751,6 +756,78 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
                     failures.append(f"flow:{flow['name']}")
                 print(f"[ui-smoke] ≡ {flow['name']:<12} {'OK' if row_f['ok'] else 'FAIL'} "
                       + ("" if row_f["ok"] else " | " + " ; ".join(row_f["issues"])))
+
+            # —— 窄窗口布局检查 ——
+            # 此前所有检查都在 1440×900 下跑，窗口一缩就没人验过。
+            # 判据：内容区不得出现横向溢出（scrollWidth 明显超出视口），
+            # 且各工作台的关键锚点仍然可见。横向溢出是实打实的布局崩坏。
+            NARROW_W, NARROW_H = 820, 640
+            page.set_viewport_size({"width": NARROW_W, "height": NARROW_H})
+            page.wait_for_timeout(800)
+            for wb in WORKBENCHES:
+                console_errors.clear()
+                page_errors.clear()
+                failed_requests.clear()
+                row_n: dict[str, Any] = {
+                    "workbench": wb["key"], "viewport": f"{NARROW_W}x{NARROW_H}",
+                    "ok": True, "issues": [],
+                }
+                try:
+                    # 窄屏下导航收进抽屉，先按汉堡菜单打开
+                    burger = page.get_by_role("button", name="打开导航")
+                    if burger.count() == 0:
+                        burger = page.get_by_role("button", name=re.compile("导航|菜单"))
+                    if burger.count() > 0:
+                        burger.first.click(timeout=5_000)
+                        page.wait_for_timeout(500)
+
+                    # 简洁模式下「资产库 / 高级功能」收在可折叠的「更多工具」组里，
+                    # 直接找会找不到——先展开分组再点（这是设计，不是缺陷）。
+                    nav_item = page.get_by_role("button", name=wb["label"], exact=False)
+                    if nav_item.count() == 0:
+                        more = page.get_by_role("button", name="更多工具", exact=False)
+                        if more.count() > 0:
+                            more.first.click(timeout=5_000)
+                            page.wait_for_timeout(500)
+                            nav_item = page.get_by_role("button", name=wb["label"], exact=False)
+                    nav_item.first.click(timeout=8_000)
+                    page.wait_for_timeout(1_000)
+                    page.keyboard.press("Escape")
+                    page.wait_for_timeout(400)
+
+                    metrics = page.evaluate(
+                        """() => ({
+                            scrollW: document.documentElement.scrollWidth,
+                            clientW: document.documentElement.clientWidth,
+                            bodyW: document.body.scrollWidth,
+                        })""",
+                    )
+                    overflow = max(metrics["scrollW"], metrics["bodyW"]) - metrics["clientW"]
+                    if overflow > 4:
+                        row_n["ok"] = False
+                        row_n["issues"].append(
+                            f"窄屏横向溢出 {overflow}px（内容宽 {max(metrics['scrollW'], metrics['bodyW'])} "
+                            f"> 视口 {metrics['clientW']}）"
+                        )
+                    if wb["anchor"] not in page.inner_text("body"):
+                        row_n["ok"] = False
+                        row_n["issues"].append(f"窄屏下锚点不可见：「{wb['anchor']}」")
+                except Exception as exc:  # noqa: BLE001
+                    row_n["ok"] = False
+                    row_n["issues"].append(f"窄屏进入失败：{type(exc).__name__}: {exc}")
+
+                if console_errors:
+                    row_n["ok"] = False
+                    row_n["issues"].append(f"console.error ×{len(console_errors)}：{console_errors[:2]}")
+                if page_errors:
+                    row_n["ok"] = False
+                    row_n["issues"].append(f"未捕获异常 ×{len(page_errors)}：{page_errors[:2]}")
+
+                report.append(row_n)
+                if not row_n["ok"]:
+                    failures.append(f"narrow:{wb['key']}")
+                print(f"[ui-smoke] ⇤ {wb['label']:<8} {'OK' if row_n['ok'] else 'FAIL'} "
+                      + ("" if row_n["ok"] else " | " + " ; ".join(row_n["issues"])))
 
             browser.close()
 

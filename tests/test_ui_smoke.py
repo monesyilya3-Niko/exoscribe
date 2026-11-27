@@ -71,6 +71,26 @@ class TestUiSmokeCoverage(unittest.TestCase):
             self.assertTrue(wb.get("anchor"), f"{wb.get('key')} 缺少 anchor 锚点")
             self.assertGreaterEqual(len(wb["anchor"]), 2, "锚点太短会误命中整页")
 
+    def test_workbench_anchor_is_not_nav_label(self):
+        """顶层锚点防空转：不得是任一导航显示名的子串。
+
+        左导航常驻页面，用「写作」「高级」「资产」这类词当锚点必然命中，
+        顶层检查就退化成「导航渲染了吗」。2026-11-27 实测本文件初版 9 条里
+        有 7 条是这种空转，已全部换成正文锚点。
+        """
+        import ui_smoke
+
+        labels = [wb["label"] for wb in ui_smoke.WORKBENCHES]
+        offenders: list[str] = []
+        for wb in ui_smoke.WORKBENCHES:
+            anchor = wb.get("anchor") or ""
+            for label in labels:
+                if anchor and anchor in label:
+                    offenders.append(
+                        f"{wb['key']}：锚点「{anchor}」是导航文案「{label}」的子串 → 必然空转"
+                    )
+        self.assertEqual(offenders, [], "\n".join(offenders))
+
     def test_keys_are_unique(self):
         import ui_smoke
 
