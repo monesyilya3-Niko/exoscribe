@@ -237,6 +237,20 @@ FLOWS: list[dict[str, Any]] = [
             ("click_and_wait_text", ("保存并入库", "已入库")),
         ],
     },
+    {
+        # 全书 QC：四层十二维，纯本地算法（不烧 token）。这是质检台最重的一条链路，
+        # 也是「点了没反应」的高发区——它要等异步任务跑完才出总分。
+        "name": "全书QC出总分",
+        "workbench": "质量检验",
+        "tab": "QC 综合",
+        "requires_isolated": True,
+        "steps": [
+            ("fill", "章节目录路径", "冒烟工程"),
+            ("click", "开始 QC"),
+            # 总分出现即证明四层十二维真的跑完并回填了结果（异步任务，最长等 90s）
+            ("wait_text_long", ("总分", 90_000)),
+        ],
+    },
 ]
 
 
@@ -672,6 +686,22 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
                                 row_f["ok"] = False
                                 row_f["issues"].append(
                                     f"导出文件只有 {size} 字节（要求 ≥{min_bytes}）——约等于空文件"
+                                )
+                        elif kind == "wait_text_long":
+                            # 异步任务（如全书 QC）需要轮询等待，给定上限
+                            text_key, budget_ms = step[1]
+                            waited = 0
+                            ok_seen = False
+                            while waited < int(budget_ms):
+                                if text_key in page.inner_text("body"):
+                                    ok_seen = True
+                                    break
+                                page.wait_for_timeout(1_000)
+                                waited += 1_000
+                            if not ok_seen:
+                                row_f["ok"] = False
+                                row_f["issues"].append(
+                                    f"{int(budget_ms)//1000}s 内没等到「{text_key}」——任务可能卡住或没回填"
                                 )
                         elif kind == "wait_text":
                             page.wait_for_timeout(1_500)
