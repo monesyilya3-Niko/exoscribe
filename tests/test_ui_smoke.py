@@ -115,8 +115,12 @@ class TestUiSmokeSubtabs(unittest.TestCase):
             anchor = spec.get("anchor")
             self.assertTrue(anchor, f"{spec['workbench']}/{spec['tab']} 缺锚点——"
                                     "没有锚点就只能靠残余长度判断，容易被框架文字蒙混过去")
-            self.assertGreaterEqual(len(anchor), 2,
-                                    f"{spec['workbench']}/{spec['tab']} 的锚点太短会误命中整页")
+            candidates = anchor if isinstance(anchor, list) else [anchor]
+            self.assertLessEqual(len(candidates), 3,
+                                 f"{spec['workbench']}/{spec['tab']} 备选锚点过多，等于放宽到没判据")
+            for c in candidates:
+                self.assertGreaterEqual(len(c), 2,
+                                        f"{spec['workbench']}/{spec['tab']} 的锚点 {c!r} 太短")
 
     def test_subtab_coverage_is_not_trivial(self):
         """覆盖量下限：防止有人把 SUBTABS 清空后脚本仍报「全过」。"""
@@ -164,12 +168,14 @@ class TestUiSmokeSubtabs(unittest.TestCase):
             anchor = spec.get("anchor")
             if not anchor:
                 continue
-            for label in labels_by_wb[spec["workbench"]]:
-                if anchor in label:
-                    offenders.append(
-                        f"{spec['workbench']}/{spec['tab']}：锚点「{anchor}」"
-                        f"是页签文案「{label}」的子串 → 检查必然空转"
-                    )
+            candidates = anchor if isinstance(anchor, list) else [anchor]
+            for a in candidates:
+                for label in labels_by_wb[spec["workbench"]]:
+                    if a in label:
+                        offenders.append(
+                            f"{spec['workbench']}/{spec['tab']}：锚点「{a}」"
+                            f"是页签文案「{label}」的子串 → 检查必然空转"
+                        )
         self.assertEqual(offenders, [], "\n".join(offenders))
 
     def test_strip_chrome_really_strips(self):
@@ -244,7 +250,7 @@ class TestUiSmokeFlows(unittest.TestCase):
             "fill", "fill_placeholder", "click", "click_listitem",
             "click_first_library_book", "click_missing_book",
             "wait_text", "wait_regex", "wait_min_chars", "wait_any",
-            "click_regex_button", "click_tab",
+            "click_regex_button", "click_tab", "click_download",
         }
         for flow in ui_smoke.FLOWS:
             for step in flow["steps"]:

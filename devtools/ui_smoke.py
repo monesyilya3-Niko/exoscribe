@@ -67,13 +67,13 @@ SUBTABS: list[dict[str, Any]] = [
     # 分析拆书（页签：导入/原文阅读/进度/批次明细/结果）
     {"workbench": "analysis", "tab": "导入", "anchor": "已导入书目"},
     {"workbench": "analysis", "tab": "原文阅读", "anchor": "请在左侧选择章节开始阅读"},
-    {"workbench": "analysis", "tab": "进度", "anchor": "还没有可查看的拆书进度"},
+    {"workbench": "analysis", "tab": "进度", "anchor": ["还没有可查看的拆书进度", "运行离线量化拆解"]},
     {"workbench": "analysis", "tab": "批次明细", "anchor": "请先选择章节查看分析结果"},
-    {"workbench": "analysis", "tab": "结果", "anchor": "完成后在此查看结果"},
+    {"workbench": "analysis", "tab": "结果", "anchor": ["完成后在此查看结果", "尚未生成拆书结果"]},
     # 质量检验（页签：单章检查/全书质检/QC 综合/毒点避雷）
     {"workbench": "quality", "tab": "单章检查", "anchor": "还没有检查结果"},
     {"workbench": "quality", "tab": "全书质检", "anchor": "章节目录路径"},
-    {"workbench": "quality", "tab": "QC 综合", "anchor": "历史报告"},
+    {"workbench": "quality", "tab": "QC 综合", "anchor": ["历史报告", "开始 QC"]},
     {"workbench": "quality", "tab": "毒点避雷", "anchor": "一键扫描毒点"},
     # 高级功能（页签：蒸馏/题材聚合/批量状态/资产编辑/平台适配）
     {"workbench": "advanced", "tab": "蒸馏", "anchor": "可蒸馏书目"},
@@ -192,6 +192,20 @@ FLOWS: list[dict[str, Any]] = [
             ("wait_text", "源文件已被移动或删除"),
         ],
     },
+    {
+        # 导出是写操作里最容易「看起来能点、其实没产出文件」的一条。
+        # 只在隔离模式跑（需要已播种的写作项目），断言真的产生了一个非空下载。
+        "name": "全书导出真的产出文件",
+        "workbench": "辅助写作",
+        "tab": None,
+        "requires_isolated": True,
+        "steps": [
+            ("click", "全书导出"),
+            ("wait_text", "全书一键导出与排版生成"),
+            # 点击与「等待下载」必须包在一起，否则下载事件早就过去了
+            ("click_download", ("立即下载", 500)),
+        ],
+    },
 ]
 
 
@@ -249,6 +263,61 @@ def _has_books(port: int) -> bool:
         return False
 
 
+def _seed_isolated(port: int) -> None:
+    """隔离模式播种：导入一本内置示例语料，并建一个写作项目 + 写一章。
+
+    这样「导出下载」这类**写操作**功能流才有真实数据可操作；
+    全部落在临时目录里，不碰用户真实数据。
+    """
+    def _post(path: str, body: dict) -> tuple[int, str]:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}{path}",
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:  # noqa: S310
+                return r.status, r.read().decode("utf-8")
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode("utf-8", "replace")
+        except (urllib.error.URLError, OSError) as e:
+            return 0, str(e)
+
+    def _get(path: str) -> tuple[int, str]:
+        try:
+            with urllib.request.urlopen(  # noqa: S310
+                f"http://127.0.0.1:{port}{path}", timeout=30,
+            ) as r:
+                return r.status, r.read().decode("utf-8")
+        except (urllib.error.URLError, OSError) as e:
+            return 0, str(e)
+
+    # 1) 导入一本内置示例（先查清单，取第一个）
+    st, body = _get("/api/samples")
+    sample = None
+    if st == 200:
+        for s in (json.loads(body).get("data") or {}).get("samples") or []:
+            sample = s.get("name")
+            break
+    if sample:
+        code, _ = _post("/api/samples/import", {"name": sample})
+        print(f"[ui-smoke] 播种：导入示例 {sample} -> {code}")
+
+    # 2) 建写作项目 + 写一章（供导出流使用）
+    code, _ = _post("/api/writing/projects", {"name": "冒烟工程"})
+    print(f"[ui-smoke] 播种：新建写作项目 -> {code}")
+    chapter = (
+        "第1章 试锋\n\n"
+        "林渊把刀往桌上一搁。\n“钱呢？”\n掌柜的没抬头，手指在算盘上拨了两下：“三百文，少一个子儿都不卖。”\n"
+        "林渊笑了，从怀里摸出个布包，往桌上一抖。铜钱滚了一地，有两枚掉进了砖缝。\n“你数。”他说。\n"
+    )
+    code, _ = _post("/api/writing/chapters", {
+        "project": "冒烟工程", "chapter_no": 1, "title": "第1章 试锋", "content": chapter,
+    })
+    print(f"[ui-smoke] 播种：写入第 1 章 -> {code}")
+
+
 def _has_missing_books(port: int) -> bool:
     """库里是否存在「源文件已丢失」的书——决定该流的跑/跳。"""
     try:
@@ -261,7 +330,7 @@ def _has_missing_books(port: int) -> bool:
         return False
 
 
-def run(port: int, shots_dir: str | None) -> int:
+def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
     from playwright.sync_api import sync_playwright
 
     if not _port_free(port):
@@ -270,6 +339,16 @@ def run(port: int, shots_dir: str | None) -> int:
 
     env = dict(os.environ)
     env.setdefault("PYTHONIOENCODING", "utf-8")
+
+    # 隔离模式：把数据目录指到临时目录（XUAN_DATA_DIR），
+    # 这样就能安全地跑**写操作**（新建作品、保存章节、导出）而不碰用户真实数据。
+    tmpdir: str | None = None
+    if isolated:
+        import tempfile
+        tmpdir = tempfile.mkdtemp(prefix="novellab_uismoke_")
+        env["XUAN_DATA_DIR"] = tmpdir
+        print(f"[ui-smoke] 隔离数据目录：{tmpdir}")
+
     proc = subprocess.Popen(  # noqa: S603 - 固定解释器与本仓库模块
         [sys.executable, "-m", "gui.launch", "--port", str(port), "--server"],
         cwd=str(ROOT),
@@ -288,9 +367,14 @@ def run(port: int, shots_dir: str | None) -> int:
         if outdir:
             outdir.mkdir(parents=True, exist_ok=True)
 
+        # 隔离模式下先播种：导入一本内置示例 + 建一个写作项目并写一章，
+        # 这样「导出下载」这类写操作流才有真实数据可操作。
+        if isolated:
+            _seed_isolated(port)
+
         with sync_playwright() as p:
             browser = p.chromium.launch()
-            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page = browser.new_page(viewport={"width": 1440, "height": 900}, accept_downloads=True)
             console_errors: list[str] = []
             page_errors: list[str] = []
             failed_requests: list[str] = []
@@ -379,9 +463,14 @@ def run(port: int, shots_dir: str | None) -> int:
                                 sub["issues"].append(
                                     f"剥离框架/页签文案后内容仅 {len(residual)} 字符：{residual!r}"
                                 )
-                            if spec.get("anchor") and spec["anchor"] not in text:
-                                sub["ok"] = False
-                                sub["issues"].append(f"锚点未渲染：期望「{spec['anchor']}」")
+                            anchor = spec.get("anchor")
+                            if anchor:
+                                # anchor 可以是字符串或字符串列表（同一页签在「空态/有数据」
+                                # 两种状态下文案不同，任一命中即算渲染正常）
+                                candidates = anchor if isinstance(anchor, list) else [anchor]
+                                if not any(a in text for a in candidates):
+                                    sub["ok"] = False
+                                    sub["issues"].append(f"锚点未渲染：期望任一 {candidates}")
                             if len(text.strip()) < 40:
                                 sub["ok"] = False
                                 sub["issues"].append(f"页签近乎空白（{len(text)} 字符）")
@@ -424,6 +513,10 @@ def run(port: int, shots_dir: str | None) -> int:
                     continue
                 if flow.get("requires_missing_books") and not _has_missing_books(port):
                     print(f"[ui-smoke] ≡ {flow['name']:<12} SKIP（库里没有源文件丢失的书）")
+                    report.append({"flow": flow["name"], "ok": True, "skipped": True})
+                    continue
+                if flow.get("requires_isolated") and not isolated:
+                    print(f"[ui-smoke] ≡ {flow['name']:<12} SKIP（需要 --isolated 才跑写操作）")
                     report.append({"flow": flow["name"], "ok": True, "skipped": True})
                     continue
 
@@ -491,6 +584,26 @@ def run(port: int, shots_dir: str | None) -> int:
                                 row_f["issues"].append(
                                     f"正文只有 {len(body)} 字符（要求 ≥{step[1]}）——阅读区可能是空的"
                                 )
+                        elif kind == "click_download":
+                            # 必须真的产生下载，且字节数达到下限——否则「点了导出没文件」
+                            btn_name, min_bytes = step[1]
+                            try:
+                                with page.expect_download(timeout=45_000) as dl_info:
+                                    page.get_by_role(
+                                        "button", name=btn_name, exact=False,
+                                    ).first.click(timeout=8_000)
+                                dl = dl_info.value
+                            except Exception as exc:  # noqa: BLE001
+                                row_f["ok"] = False
+                                row_f["issues"].append(f"没有触发下载：{type(exc).__name__}: {exc}")
+                                break
+                            path = dl.path()
+                            size = os.path.getsize(path) if path else 0
+                            if size < int(min_bytes):
+                                row_f["ok"] = False
+                                row_f["issues"].append(
+                                    f"导出文件只有 {size} 字节（要求 ≥{min_bytes}）——约等于空文件"
+                                )
                         elif kind == "wait_text":
                             page.wait_for_timeout(1_500)
                             if step[1] not in page.inner_text("body"):
@@ -549,8 +662,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="真机 UI 冒烟验收")
     ap.add_argument("--port", type=int, default=8791)
     ap.add_argument("--shots", default=None, help="截图输出目录（可选）")
+    ap.add_argument("--isolated", action="store_true",
+                    help="用临时数据目录（XUAN_DATA_DIR）并播种示例，安全跑写操作流（导出等）")
     args = ap.parse_args(argv)
-    return run(args.port, args.shots)
+    return run(args.port, args.shots, args.isolated)
 
 
 if __name__ == "__main__":
