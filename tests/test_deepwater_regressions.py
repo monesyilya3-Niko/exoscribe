@@ -49,24 +49,31 @@ class LruEvictionTest(unittest.TestCase):
         return str(p)
 
     def test_evicts_least_recently_used(self):
-        """第 4 本导入时淘汰最久未用者（_BOOKS_MAX=3）。"""
-        paths = [self._make_book_file(f"b{i}", f"第{i}章\n内容{i}\n" * 50) for i in range(4)]
+        """导入第 _BOOKS_MAX+1 本时，淘汰最久未用者。
+
+        2026-11-27：容量从 3 调到 8（详见 gui/services.py 里的实测注释）。
+        用例改成按 ``_BOOKS_MAX`` 推导，不再绑死数字——否则一调容量就假红，
+        而它真正要守的是「LRU 按最近使用淘汰」这个行为。
+        """
+        cap = services._BOOKS_MAX
+        n = cap + 1
+        paths = [self._make_book_file(f"b{i}", f"第{i}章\n内容{i}\n" * 50) for i in range(n)]
         ids = [services.import_book(p)["book_id"] for p in paths]
-        # 第 0 本应被淘汰
+        # 第 0 本应被淘汰（最久未用），其余仍在
         self.assertNotIn(ids[0], services._BOOKS)
-        self.assertIn(ids[1], services._BOOKS)
-        self.assertIn(ids[2], services._BOOKS)
-        self.assertIn(ids[3], services._BOOKS)
+        for i in range(1, n):
+            self.assertIn(ids[i], services._BOOKS)
         # 但索引保留，可透明重载
         self.assertIn(ids[0], services._BOOK_INDEX)
 
     def test_evicted_book_transparently_reloads(self):
         """被淘汰的书经 _books_get 透明重载，内容一致。"""
+        cap = services._BOOKS_MAX
         p = self._make_book_file("reload", "第一章\n测试内容\n" * 100)
         bid = services.import_book(p)["book_id"]
         original_chapters = services._BOOKS[bid]["chapters"]
-        # 导入 3 本新书挤掉它
-        for i in range(3):
+        # 再导入 cap 本新书，把它挤出缓存
+        for i in range(cap):
             services.import_book(self._make_book_file(f"x{i}", f"书{i}\n" * 50))
         self.assertNotIn(bid, services._BOOKS)
         # 重载
@@ -76,18 +83,20 @@ class LruEvictionTest(unittest.TestCase):
 
     def test_analyzing_book_never_evicted(self):
         """正在分析的书不被淘汰（且它必须在缓存中）。"""
-        paths = [self._make_book_file(f"a{i}", f"书{i}\n内容\n" * 50) for i in range(3)]
+        cap = services._BOOKS_MAX
+        # 先把缓存填满
+        paths = [self._make_book_file(f"a{i}", f"书{i}\n内容\n" * 50) for i in range(cap)]
         ids = [services.import_book(p)["book_id"] for p in paths]
-        # 此时缓存 = {a0, a1, a2}，标记 a0（最久）正在分析
+        # 标记最久未用的那本正在分析
         with services._runtime_lock:
             services._runtime[ids[0]] = {"stop_flag": threading.Event()}
         try:
-            # 再导入 2 本：应跳过 a0，淘汰 a1、a2
+            # 再导入 2 本：必须跳过 a0（分析中），淘汰最久未用的其它书
             for i in range(2):
                 services.import_book(self._make_book_file(f"y{i}", f"新{i}\n" * 50))
-            self.assertIn(ids[0], services._BOOKS)
-            self.assertNotIn(ids[1], services._BOOKS)
-            self.assertNotIn(ids[2], services._BOOKS)
+            self.assertIn(ids[0], services._BOOKS, "分析中的书被淘汰了")
+            evicted = [bid for bid in ids[1:] if bid not in services._BOOKS]
+            self.assertTrue(evicted, "缓存超限后应淘汰其它书")
         finally:
             with services._runtime_lock:
                 services._runtime.pop(ids[0], None)

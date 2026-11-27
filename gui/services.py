@@ -219,8 +219,14 @@ def assert_asset_kind(data: Any, expected: str, ref: str) -> None:
 # 已导入书籍：book_id -> {title, source_path, chapters:[(title, body)], metrics}
 # B9：LRU 缓存（最多 _BOOKS_MAX 本），超限时淘汰最久未用且未在分析中的书；
 # 被淘汰的书可通过 _BOOK_INDEX 从源文件透明重载。
+#
+# 2026-11-27：上限 3 → 8。实测（300 章 / 87KB 的书）：
+#   · 缓存里每本只占约 0.08MB（存的就是正文字符串本身），8 本不到 1MB
+#   · 但书比缓存多时，每次访问被淘汰的那本都要重读+重切章：
+#     63KB 的书 62–64ms，按线性推算 1MB 的书约 1 秒——换着看几本书就会明显卡
+# 8 本能覆盖绝大多数个人书库，够用且内存代价可忽略。
 _BOOKS: OrderedDict[str, dict[str, Any]] = OrderedDict()
-_BOOKS_MAX = 3
+_BOOKS_MAX = 8
 # 轻量索引：book_id -> source_path（淘汰后仍保留，用于透明重载）。
 # 有界：防止长期导入导致无界增长；超限时淘汰最久未写入者。
 _BOOK_INDEX: OrderedDict[str, str] = OrderedDict()
