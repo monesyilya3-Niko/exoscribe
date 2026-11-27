@@ -416,5 +416,56 @@ class TestAssembleAfterAnalysis(unittest.TestCase):
                 "报告里「对白占比」会永远缺失、写作注入也拿不到真实值")
 
 
+    def test_cards_are_cleaned_of_verbatim_source_text(self):
+        """落盘前必须清洗模型照抄的原文引用（2026-11-27）。
+
+        CLI（assemble.py）与 pipeline.py 组装后都会调 _clean_verbatim，只有 GUI
+        这条路没做——而它是绝大多数用户实际走的。不清洗的后果（2026-11-25 实测）：
+        模型把原文对白当「声线证据」抄进 refusal_pattern / anger_pattern，
+        compliance 判「连续 12 字匹配原文」REJECT，关键资产整批入不了库。
+        """
+        # 造一个有辨识度的原文，并让 pass2 以「引号内示例」形态抄进去
+        # （clean_verbatim 的契约就是清引号内片段：裸文本不删，避免误伤常见短语）
+        verbatim = "他把刀往桌上一搁，铜钱滚了一地，有两枚掉进了砖缝里再也没有捡起来。"
+        copied = f"例如「{verbatim}」"
+        src = Path(self._tmp) / "source_clean.txt"
+        src.write_text("第1章\n\n" + verbatim + "\n\n" + "正文。" * 50, encoding="utf-8")
+        with self.services._books_lock:
+            self.services._books_put_locked(self.book_id, {
+                "title": "测试书",
+                "source_path": str(src),
+                "chapters": [("第1章", verbatim)],
+                # 必须带齐句长三项：校验器会拦「narration 三项全为 0 却标高置信度」
+                "metrics": {
+                    "total_chars": 60000,
+                    "sentence_count": 2400,
+                    "avg_sentence_len": 18.5,
+                    "short_ratio": 0.34,
+                    "long_ratio": 0.12,
+                    "paragraph_count": 520,
+                    "dialogue_ratio": 0.2,
+                },
+            })
+
+        self._write_batch(1, 0, "pass2_character", {
+            "characters": [{
+                "name": "林昭",
+                "role": "主角",
+                "speech_signature": {"refusal_pattern": copied},   # 原文照抄（带引号）
+            }],
+        })
+        self._write_batch(1, 0, "pass3_style", self._rich_pass3())
+
+        written = self.services._assemble_after_analysis(
+            self.book_id, "urban", self._chapters(3), self._state())
+        self.assertIn(f"{self.book_id}-voice-card.json", written)
+
+        raw = (self.config.ASSETS_ROOT / f"{self.book_id}-voice-card.json").read_text(
+            encoding="utf-8-sig")
+        self.assertNotIn(
+            verbatim, raw,
+            "原文整句被原样写进了 voice-card——compliance 会判「连续 12 字匹配原文」REJECT")
+
+
 if __name__ == "__main__":
     unittest.main()

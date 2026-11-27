@@ -2307,9 +2307,30 @@ def _assemble_after_analysis(book_id: str, genre: str,
 
     from gui import migrate as _migrate
 
+    # 2026-11-27：CLI（assemble.py）与 pipeline.py 组装后都会用 _clean_verbatim
+    # 清洗模型照抄的原文台词，只有 GUI 这条路没做——而它是绝大多数用户实际走的。
+    # 不清洗的后果（2026-11-25 在 pipeline 上实测过）：模型把原文对白当「声线证据」
+    # 抄进 refusal_pattern / anger_pattern，compliance 判「连续 12 字匹配原文」REJECT，
+    # 关键资产整批无法入库。
+    # 这里在**落盘前统一清洗**，四类卡同一口径。
+    corpus_text: str | None = None
+    try:
+        src = (book or {}).get("source_path")
+        if src and Path(src).is_file():
+            corpus_text = engine_adapter.read_chapter_text(src)
+    except Exception as exc:  # noqa: BLE001 - 取不到原文就跳过清洗，不阻断组装
+        _log.warning("读取原文用于资产清洗失败，本次跳过清洗: %s", exc)
+
     def _write(name: str, card: dict[str, Any]) -> None:
         fp = config.ASSETS_ROOT / f"{book_id}-{name}.json"
         fp.parent.mkdir(parents=True, exist_ok=True)
+        if corpus_text:
+            try:
+                card, cleaned = engine_adapter.clean_verbatim(card, corpus_text)
+                if cleaned:
+                    _log.info("已清洗 %d 处原文引用（%s）", cleaned, name)
+            except Exception as exc:  # noqa: BLE001 - 清洗失败不阻断，但留痕
+                _log.warning("清洗 %s 原文引用失败: %s", name, exc)
         # 先校验再落盘（与 assemble.py 2026-09-21 的口径一致）：
         # 校验失败时不覆盖旧卡，避免次品污染。
         errs, _warns = engine_adapter.validate_asset_card(card, fp.name)
