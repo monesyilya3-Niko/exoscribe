@@ -106,3 +106,5 @@ node_modules/
 .DS_Store
 Thumbs.db
 desktop.ini
+# 一次性只读审计产物（子代理生成，本地留存不入库）
+audit_reports/

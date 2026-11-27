@@ -471,9 +471,14 @@ function InjectPanel({ sel }: { sel: WritingAssetSelection }) {
             </MenuItem>
           ))}
         </TextField>
-        <Button variant="contained" onClick={doInject} disabled={!canInject || loading}>
-          {loading ? <CircularProgress size={20} /> : t('gen_generate_prompt', '生成 Prompt')}
-        </Button>
+        <DisabledTooltipButton
+          disabled={!canInject || loading}
+          disabledReason={t('gen_inject_disabled_reason', '请至少选择一个资产（声线卡 / 题材包 / 笔法卡 / 蒸馏卡 / 题材文风卡）后再生成 Prompt')}
+        >
+          <Button variant="contained" onClick={doInject} disabled={!canInject || loading}>
+            {loading ? <CircularProgress size={20} /> : t('gen_generate_prompt', '生成 Prompt')}
+          </Button>
+        </DisabledTooltipButton>
       </Box>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {prompt && (
@@ -1003,9 +1008,18 @@ function AssemblePanel({ sel }: { sel: WritingAssetSelection }) {
         ) : (
           <TextField label={t('pipe_genre_label', '题材')} value={genre} onChange={(e) => setGenre(e.target.value)} sx={{ minWidth: 180 }} size="small" />
         )}
-        <Button variant="contained" onClick={doAssemble} disabled={!name || !genre || loading}>
-          {loading ? <CircularProgress size={20} /> : t('pipe_assemble_btn', '组装入库')}
-        </Button>
+        <DisabledTooltipButton
+          disabled={!name || !genre || loading}
+          disabledReason={
+            !name
+              ? t('pipe_assemble_need_book', '请先选择书名（列表中只显示已有 pass 产物的书）')
+              : t('pipe_assemble_need_genre', '请先填写题材后再组装入库')
+          }
+        >
+          <Button variant="contained" onClick={doAssemble} disabled={!name || !genre || loading}>
+            {loading ? <CircularProgress size={20} /> : t('pipe_assemble_btn', '组装入库')}
+          </Button>
+        </DisabledTooltipButton>
       </Box>
       {result && (
         <Paper sx={{ p: 1, bgcolor: 'background.paper' }}>

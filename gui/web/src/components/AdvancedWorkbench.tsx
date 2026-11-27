@@ -16,6 +16,7 @@ import Chip from '@mui/material/Chip'
 import * as clientMod from '../api/client'
 import { advancedApi, assetApi } from '../api/client'
 import PlatformPanel from './PlatformPanel'
+import DisabledTooltipButton from './common/DisabledTooltipButton'
 import { kindLabel } from '../assetKindLabels'
 import { friendlyError } from '../api/client'
 import { useI18n, Locale } from '../state/I18nContext'
@@ -161,9 +162,14 @@ function DistillPanel() {
             size="small"
           />
         )}
-        <Button variant="contained" onClick={doDistill} disabled={loading || !status?.canDistill}>
-          {loading ? <CircularProgress size={20} /> : t('distill_btn_execute')}
-        </Button>
+        <DisabledTooltipButton
+          disabled={loading || !status?.canDistill}
+          disabledReason={t('distill_disabled_reason', '该题材需至少 2 本已拆书目才可蒸馏——先导入并拆解更多同题材作品')}
+        >
+          <Button variant="contained" onClick={doDistill} disabled={loading || !status?.canDistill}>
+            {loading ? <CircularProgress size={20} /> : t('distill_btn_execute')}
+          </Button>
+        </DisabledTooltipButton>
       </Box>
       {status && (
         <Paper sx={{ p: 2, mb: 2 }}>

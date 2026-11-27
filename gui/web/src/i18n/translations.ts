@@ -639,6 +639,22 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '含内置精选 138 项',
     'en-US': 'incl. 138 built-in samples',
   },
+  gen_inject_disabled_reason: {
+    'zh-CN': '请至少选择一个资产（声线卡 / 题材包 / 笔法卡 / 蒸馏卡 / 题材文风卡）后再生成 Prompt',
+    'en-US': 'Select at least one asset (voice card / genre pack / craft card / distilled / prose card) before generating a prompt.',
+  },
+  pipe_assemble_need_book: {
+    'zh-CN': '请先选择书名（列表中只显示已有 pass 产物的书）',
+    'en-US': 'Pick a book first (only books with saved pass outputs are listed).',
+  },
+  pipe_assemble_need_genre: {
+    'zh-CN': '请先填写题材后再组装入库',
+    'en-US': 'Fill in the genre before assembling.',
+  },
+  distill_disabled_reason: {
+    'zh-CN': '该题材需至少 2 本已拆书目才可蒸馏——先导入并拆解更多同题材作品',
+    'en-US': 'Distillation needs at least 2 analyzed books of this genre — import and analyze more first.',
+  },
   analysis_import_batch_hint: {
     'zh-CN': '支持批量：一次拖入多个 .txt/.md 自动队列导入',
     'en-US': 'Batch supported: drop multiple .txt/.md files for queued import',
