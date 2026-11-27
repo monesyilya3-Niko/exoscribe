@@ -143,6 +143,12 @@ export default function ChapterEditor({
     editorProps: {
       attributes: {
         style: `min-height: ${minHeight}px; outline: none; font-size: 14px; line-height: 1.9; color: inherit;`,
+        // 2026-11-27：contenteditable 此前没有任何可访问名称，读屏只念「可编辑文本」。
+        // 必须通过 editorProps 打到 ProseMirror 的 contenteditable 元素本身，
+        // 套在外层 div 上没用（真正可聚焦并接收输入的是内层）。
+        role: 'textbox',
+        'aria-multiline': 'true',
+        'aria-label': effectivePlaceholder,
       },
     },
     onUpdate: ({ editor }) => {
@@ -281,6 +287,8 @@ export default function ChapterEditor({
       }}
     >
       <Box sx={{ px: 1.5, py: 1 }}>
+        {/* 可访问名称加在 Tiptap 的 editorProps 上（见 useEditor），
+            这里保持纯容器，不重复套 role，避免出现两个 textbox。 */}
         <EditorContent editor={editor} />
       </Box>
       <Box

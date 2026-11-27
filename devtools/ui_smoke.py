@@ -286,6 +286,37 @@ FLOWS: list[dict[str, Any]] = [
 ]
 
 
+# 表单可访问性审计：找出「用户能聚焦但读屏软件叫不出名字」的控件。
+# 只查可聚焦元素（tabIndex >= 0）——MUI 每个 Select 内部都有一个
+# 不可聚焦的原生 input（MuiSelect-nativeInput），它不是用户能碰的控件，
+# 算进来会产生 4 条纯噪音。
+A11Y_JS = """
+() => {
+  const out = [];
+  const nodes = document.querySelectorAll(
+    'input:not([type=hidden]), textarea, select, [contenteditable="true"]'
+  );
+  for (const el of nodes) {
+    if (el.tabIndex < 0) continue;                       // 不可聚焦 → 不是用户控件
+    if (el.closest('[aria-hidden="true"]')) continue;    // 明确对读屏隐藏
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;           // 视觉不可见
+    const named = el.getAttribute('aria-label')
+      || el.getAttribute('aria-labelledby')
+      || el.getAttribute('title')
+      || (el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`))
+      || el.closest('label');
+    if (!named) {
+      out.push((el.tagName.toLowerCase() + ' '
+        + (el.getAttribute('type') || '')
+        + ' ph=' + (el.getAttribute('placeholder') || '').slice(0, 30)).trim());
+    }
+  }
+  return out;
+}
+"""
+
+
 def _port_free(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -563,6 +594,13 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
                     if len(body_text.strip()) < 40:
                         row["ok"] = False
                         row["issues"].append(f"页面近乎空白（正文 {len(body_text)} 字符）")
+                    # 可访问性：能聚焦却叫不出名字的控件 = 读屏用户无法使用
+                    unnamed = page.evaluate(A11Y_JS)
+                    if unnamed:
+                        row["ok"] = False
+                        row["issues"].append(
+                            f"无名称的可聚焦控件 ×{len(unnamed)}：{unnamed[:4]}"
+                        )
                 except Exception as exc:  # noqa: BLE001 - 冒烟脚本要把任何异常记成一条失败
                     row["ok"] = False
                     row["issues"].append(f"进入工作台失败：{type(exc).__name__}: {exc}")

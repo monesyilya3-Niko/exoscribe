@@ -271,3 +271,18 @@ describe('ChapterEditor', () => {
     }
   })
 })
+
+describe('ChapterEditor 可访问性', () => {
+  it('正文编辑器必须有可访问名称（读屏用户要知道这是章节正文框）', () => {
+    render(
+      <I18nProvider initialLocale="zh-CN">
+        <ChapterEditor value="" onChange={() => {}} />
+      </I18nProvider>,
+    )
+    // Tiptap 的 contenteditable 通过 editorProps 带上 role=textbox + aria-label；
+    // 此前它没有任何名称，真机 a11y 审计会把它标成「无名称的可聚焦控件」。
+    const editor = screen.getByRole('textbox')
+    expect(editor).toHaveAttribute('aria-label')
+    expect((editor.getAttribute('aria-label') || '').length).toBeGreaterThan(0)
+  })
+})
