@@ -655,6 +655,14 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '该题材需至少 2 本已拆书目才可蒸馏——先导入并拆解更多同题材作品',
     'en-US': 'Distillation needs at least 2 analyzed books of this genre — import and analyze more first.',
   },
+  analysis_library_source_missing: {
+    'zh-CN': '源文件丢失',
+    'en-US': 'Source Missing',
+  },
+  analysis_library_source_missing_tip: {
+    'zh-CN': '源文件已被移动或删除，这本书无法再拆解——请重新导入，或在管理后台删除这条记录。',
+    'en-US': 'The source file was moved or deleted, so this book can no longer be analyzed. Re-import it, or delete the entry in Administration.',
+  },
   analysis_import_batch_hint: {
     'zh-CN': '支持批量：一次拖入多个 .txt/.md 自动队列导入',
     'en-US': 'Batch supported: drop multiple .txt/.md files for queued import',

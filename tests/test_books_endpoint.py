@@ -108,6 +108,63 @@ class TestBooksEndpoint(unittest.TestCase):
             handler({"status": 123}, {})
 
 
+class TestBooksSourceMissing(unittest.TestCase):
+    """书单必须标记「源文件已丢失」（2026-11-27）。
+
+    实测数据：真实用户库里残留 7 本 source_path 指向已被清理的 Temp 目录的书。
+    旧实现原样返回 source_path，前端照常列成「待拆」——用户点进去 404、
+    永远拆不了，看起来就是「软件坏了 / 假功能」。
+
+    这里不静默隐藏（否则用户以为数据丢了），而是回传 source_missing 让前端提示。
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="src_missing_")
+        self.addCleanup(self._tmp.cleanup)
+        from tests import _isolation
+        self._iso = _isolation.isolate_paths(Path(self._tmp.name))
+        self._iso.__enter__()
+        self.addCleanup(lambda: self._iso.__exit__(None, None, None))
+        from gui import db
+        db.init_schema()
+        db.apply_migrations()
+        self.addCleanup(db.close)
+
+    @staticmethod
+    def _books():
+        from gui import router
+        handler = next(f for m, p, f in router.ROUTES
+                       if m == "GET" and p.pattern.endswith("/api/books$"))
+        return {b["book_id"]: b for b in handler({}, {})["data"]["books"]}
+
+    def test_existing_source_not_flagged(self):
+        from gui import services
+        src = Path(self._tmp.name) / "在库的书.txt"
+        src.write_text("第1章 开端\n\n" + "正文内容。" * 200, encoding="utf-8")
+        bid = services.import_book(str(src))["book_id"]
+        self.assertFalse(self._books()[bid]["source_missing"],
+                         "源文件仍在的书不得被标成丢失")
+
+    def test_deleted_source_flagged(self):
+        from gui import services
+        src = Path(self._tmp.name) / "会被删的书.txt"
+        src.write_text("第1章 开端\n\n" + "正文内容。" * 200, encoding="utf-8")
+        bid = services.import_book(str(src))["book_id"]
+        src.unlink()
+        self.assertTrue(self._books()[bid]["source_missing"],
+                        "源文件删除后必须标记 source_missing，否则前端把它当正常书展示")
+
+    def test_book_still_listed_when_source_missing(self):
+        """标记不等于隐藏：书仍要出现在列表里，用户才知道发生了什么。"""
+        from gui import services
+        src = Path(self._tmp.name) / "保留列出的书.txt"
+        src.write_text("第1章 开端\n\n" + "正文内容。" * 200, encoding="utf-8")
+        bid = services.import_book(str(src))["book_id"]
+        src.unlink()
+        self.assertIn(bid, self._books(),
+                      "源文件丢失的书不得从列表里静默消失")
+
+
 class TestReportErrorSurface(unittest.TestCase):
     """报告生成失败的原因必须能通过 API 拿到（2026-11-05）。
 

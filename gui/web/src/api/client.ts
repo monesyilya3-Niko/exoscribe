@@ -355,6 +355,8 @@ export interface LibraryBook {
   genre: string | null
   status: 'idle' | 'done' | 'ready' | string
   sourcePath: string | null
+  /** 源文件已不存在（用户删了/临时目录被清理）：这类书永远拆不了，需重新导入或删除。 */
+  sourceMissing?: boolean
   importedAt: string | null
   updatedAt: string | null
 }

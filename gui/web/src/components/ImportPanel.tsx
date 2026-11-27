@@ -8,6 +8,7 @@ import Alert from '@mui/material/Alert'
 import CircularProgress from '@mui/material/CircularProgress'
 import Chip from '@mui/material/Chip'
 import Divider from '@mui/material/Divider'
+import Tooltip from '@mui/material/Tooltip'
 import { useApp } from '../state/AppContext'
 import { friendlyError, listSamples, listBooks, type SampleInfo, type LibraryBook } from '../api/client'
 import { useI18n } from '../state/I18nContext'
@@ -364,6 +365,11 @@ function LibraryList() {
             <Typography variant="body2" sx={{ flex: 1, fontSize: 13 }} noWrap>
               {b.title}
             </Typography>
+            {b.sourceMissing && (
+              <Tooltip title={t('analysis_library_source_missing_tip', '源文件已被移动或删除，这本书无法再拆解——请重新导入，或在管理后台删除这条记录。')}>
+                <Chip size="small" label={t('analysis_library_source_missing', '源文件丢失')} color="error" variant="outlined" sx={{ height: 18, fontSize: 11 }} />
+              </Tooltip>
+            )}
             <Chip
               size="small"
               label={b.status === 'done'

@@ -79,12 +79,28 @@ def _h_list_books(params: dict[str, Any], _body: dict[str, Any]) -> dict[str, An
     if status is not None and not isinstance(status, str):
         raise ServiceError("status 必须为字符串", 400)
     rows = _db.get_books(status=status or None)
+
+    def _src_missing(p: Any) -> bool:
+        """源文件是否已不存在。
+
+        2026-11-27：旧实现原样返回 source_path，用户删掉或临时目录被清理后
+        书单里仍留着一本「待拆」的书——点进去 404、永远拆不了，看着像软件坏了。
+        这里显式标记，前端据此提示重新导入或删除（不静默隐藏，避免用户以为数据丢了）。
+        """
+        if not p or not isinstance(p, str):
+            return False
+        try:
+            return not Path(p).exists()
+        except OSError:
+            return False
+
     items = [{
         "book_id": r.get("book_id"),
         "title": r.get("title") or r.get("book_id"),
         "genre": r.get("genre"),
         "status": r.get("status"),
         "source_path": r.get("source_path"),
+        "source_missing": _src_missing(r.get("source_path")),
         "imported_at": r.get("imported_at"),
         "updated_at": r.get("updated_at"),
     } for r in rows]
