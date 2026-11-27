@@ -568,5 +568,44 @@ class TestAssembleAfterAnalysis(unittest.TestCase):
         self.assertTrue(craft.get("craft_summary"), "craft-card 丢了 craft_summary")
 
 
+    def test_dialogue_with_only_string_fields_is_not_flattened(self):
+        """dialogue 里全是字符串时，不得被当成「名称容器」折成列表（2026-11-27）。
+
+        真机实测：三批 pass3 的 ``dialogue.tag_style`` 都有内容，但组装出的
+        voice-card 里它是空串。原因是 ``_merge`` 的旧启发式发现 dialogue 的值
+        （subtext_level / tag_style）**全是字符串**，就当成 ``{"唐雨": {...}}``
+        那种以名称为键的容器，折成了
+        ``[{name: "subtext_level", value: ...}, {name: "tag_style", value: ...}]``。
+        normalize_pass3 只认 dict 形态，于是字段全丢。
+
+        改成白名单后这类键按 dict 合并，tag_style 恢复正常。
+        """
+        p3 = self._rich_pass3()
+        # 只留字符串字段：这正是旧代码会误判的形状
+        p3["dialogue"] = {
+            "tag_style": "以动作/神态引出对话为主（抱臂冷笑、抚掌大笑）",
+            "subtext_level": "克制",
+        }
+        self._write_batch(1, 0, "pass2_character", {
+            "characters": [{"name": "林昭", "role": "主角"}]})
+        self._write_batch(1, 0, "pass3_style", p3)
+
+        written = self.services._assemble_after_analysis(
+            self.book_id, "urban", self._chapters(3), self._state())
+        self.assertIn(f"{self.book_id}-voice-card.json", written)
+
+        card = json.loads(
+            (self.config.ASSETS_ROOT / f"{self.book_id}-voice-card.json")
+            .read_text(encoding="utf-8-sig"))
+        dl = card.get("dialogue") or {}
+        self.assertEqual(
+            dl.get("tag_style"), "以动作/神态引出对话为主（抱臂冷笑、抚掌大笑）",
+            "dialogue.tag_style 被合并流程丢了——全字符串的 dict 被折成列表了")
+        # subtext_level 归一到固定词表（直白/偶有潜台词/大量潜台词），
+        # 所以这里只断言「非空」，不断言原值
+        self.assertTrue(dl.get("subtext_level"),
+                        "dialogue.subtext_level 丢了")
+
+
 if __name__ == "__main__":
     unittest.main()
