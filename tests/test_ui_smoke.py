@@ -254,7 +254,7 @@ class TestUiSmokeFlows(unittest.TestCase):
         import ui_smoke
 
         assertion_kinds = {
-            "wait_text", "wait_any", "wait_regex", "wait_min_chars",
+            "wait_text", "wait_any", "wait_regex", "wait_min_chars", "wait_placeholder",
             "click_download", "click_and_wait_text", "wait_text_long",
         }
         for flow in ui_smoke.FLOWS:
@@ -264,14 +264,16 @@ class TestUiSmokeFlows(unittest.TestCase):
                 f"{flow['name']} 没有结果断言（{sorted(assertion_kinds)}），点完就算过——假的",
             )
             self.assertTrue(
-                any(k.startswith("click") or k.startswith("fill") for k in kinds),
-                f"{flow['name']} 没有任何真实交互步骤",
+                any(k.startswith(("click", "fill", "press_keys", "select_mui_option",
+                                  "type_into_editor"))
+                    for k in kinds),
+                f"{flow['name']} 没有任何真实交互步骤（点击/输入/按键）",
             )
 
     def test_flow_coverage_is_not_trivial(self):
         import ui_smoke
 
-        self.assertGreaterEqual(len(ui_smoke.FLOWS), 14,
+        self.assertGreaterEqual(len(ui_smoke.FLOWS), 15,
                                 "功能流数量骤降，检查是否被误删")
         covered = {f["workbench"] for f in ui_smoke.FLOWS}
         self.assertGreaterEqual(len(covered), 4,
@@ -287,6 +289,7 @@ class TestUiSmokeFlows(unittest.TestCase):
             "wait_text", "wait_regex", "wait_min_chars", "wait_any",
             "click_regex_button", "click_tab", "click_download",
             "select_mui_option", "type_into_editor", "click_and_wait_text",
+            "press_keys", "wait_placeholder",
             "wait_text_long",
         }
         for flow in ui_smoke.FLOWS:

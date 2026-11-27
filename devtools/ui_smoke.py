@@ -269,6 +269,26 @@ FLOWS: list[dict[str, Any]] = [
         ],
     },
     {
+        # 命令面板（Ctrl+K）与 Alt+数字快捷键：用户高频的键盘路径，
+        # 此前完全没在真机验过——「键盘按了没反应」最伤老用户。
+        "name": "命令面板与快捷键",
+        "workbench": "首页",
+        "tab": None,
+        "steps": [
+            ("press_keys", "Control+k"),
+            # 命令面板的搜索框只有 placeholder——inner_text 不含 input placeholder 属性，
+            # 必须按 placeholder 定位（首版用文本断言，误判成「没打开」）。
+            ("wait_placeholder", "搜索工作台或操作"),
+            ("press_keys", "Escape"),
+            ("wait_text_long", ("使用旅程", 15_000)),
+            # Alt+4 = 质量检验（WORKBENCH_ORDER 第 4 项）
+            ("press_keys", "Alt+4"),
+            ("wait_text_long", ("章节路径（可选）", 15_000)),
+            ("press_keys", "Alt+1"),
+            ("wait_text_long", ("使用旅程", 15_000)),
+        ],
+    },
+    {
         # 管理后台是唯一需要登录的工作台，此前完全没进过冒烟。
         # 隔离模式下管理员已在起服务前预置为已知密码（见 _prepare_admin_password）。
         "name": "管理后台登录可见仪表盘",
@@ -799,8 +819,14 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
                             page.wait_for_timeout(600)
                             page.get_by_role("option", name=option, exact=False).first.click(timeout=8_000)
                             page.wait_for_timeout(2_000)
+                        elif kind == "press_keys":
+                            # 键盘路径：Ctrl+K 命令面板、Alt+N 切工作台等。
+                            # 先点 body 保证焦点不在某个输入框（有的快捷键会主动让路）。
+                            page.locator("body").click(position={"x": 5, "y": 5})
+                            page.wait_for_timeout(200)
+                            page.keyboard.press(step[1])
+                            page.wait_for_timeout(800)
                         elif kind == "type_into_editor":
-                            # Tiptap 是 contenteditable，点进去直接 type
                             editor = page.locator("[contenteditable='true']").first
                             editor.click(timeout=8_000)
                             page.wait_for_timeout(300)
@@ -863,6 +889,13 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
                                 row_f["issues"].append(
                                     f"{int(budget_ms)//1000}s 内没等到「{text_key}」——任务可能卡住或没回填"
                                 )
+                        elif kind == "wait_placeholder":
+                            # placeholder 不是 innerText，只能按属性定位
+                            page.wait_for_timeout(600)
+                            loc = page.get_by_placeholder(step[1], exact=False)
+                            if loc.count() == 0 or not loc.first.is_visible():
+                                row_f["ok"] = False
+                                row_f["issues"].append(f"没有可见的输入框，placeholder 含「{step[1]}」")
                         elif kind == "wait_text":
                             page.wait_for_timeout(1_500)
                             if step[1] not in page.inner_text("body"):
