@@ -264,7 +264,7 @@ class TestUiSmokeFlows(unittest.TestCase):
     def test_flow_coverage_is_not_trivial(self):
         import ui_smoke
 
-        self.assertGreaterEqual(len(ui_smoke.FLOWS), 13,
+        self.assertGreaterEqual(len(ui_smoke.FLOWS), 14,
                                 "功能流数量骤降，检查是否被误删")
         covered = {f["workbench"] for f in ui_smoke.FLOWS}
         self.assertGreaterEqual(len(covered), 4,

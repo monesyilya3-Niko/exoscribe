@@ -283,6 +283,23 @@ FLOWS: list[dict[str, Any]] = [
             ("wait_text_long", ("系统仪表盘", 30_000)),
         ],
     },
+    {
+        # 模型配置错 = 整个应用不可用，但这条 CRUD 从没被真机验过。
+        # 只在隔离模式跑（模型配置写盘，不碰真实 config）。
+        "name": "模型管理新增可见",
+        "workbench": "系统",
+        "tab": "模型配置",
+        "requires_isolated": True,
+        "steps": [
+            ("click", "添加模型"),
+            ("fill", "模型 ID", "smoke-tmp"),
+            ("fill", "显示名称", "冒烟临时模型"),
+            ("fill", "Base URL", "http://127.0.0.1:9/v1"),
+            ("fill", "模型名称", "smoke-model"),
+            # 对话框提交按钮文案是「添加」（无空格，与登录按钮的「登 录」不同）
+            ("click_and_wait_text", ("添加", "smoke-tmp")),
+        ],
+    },
 ]
 
 
@@ -889,6 +906,17 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
             # 判据：内容区不得出现横向溢出（scrollWidth 明显超出视口），
             # 且各工作台的关键锚点仍然可见。横向溢出是实打实的布局崩坏。
             NARROW_W, NARROW_H = 820, 640
+            # 先整页刷新：前面若某个流失败时留下了打开的对话框，
+            # 遮罩会把窄屏检查整片挡住，造成 9 条连锁假失败。
+            page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle", timeout=60_000)
+            page.wait_for_timeout(800)
+            try:
+                wiz = page.get_by_role("dialog").filter(has_text="跳过")
+                if wiz.count() > 0:
+                    page.get_by_role("button", name="跳过", exact=False).first.click(timeout=5_000)
+                    page.wait_for_timeout(400)
+            except Exception:  # noqa: BLE001 - 关不掉不影响后续判断
+                pass
             page.set_viewport_size({"width": NARROW_W, "height": NARROW_H})
             page.wait_for_timeout(800)
             for wb in WORKBENCHES:
