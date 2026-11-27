@@ -51,7 +51,10 @@ describe('ProgressPanel 分析进度面板组件', () => {
   it('未导入书籍时渲染空提示', () => {
     mockAppState.book = null
     render(<ProgressPanel />)
-    expect(screen.getByText('请先导入书籍')).toBeInTheDocument()
+    // 2026-11-27：旧实现只渲染一行「请先导入书籍」——与顶栏全局状态提示同一句，
+    // 等于点进进度页只看到一条重复的字。现在改为完整空态：标题 + 下一步指引。
+    expect(screen.getByText('还没有可查看的拆书进度')).toBeInTheDocument()
+    expect(screen.getByText(/先在左侧「导入」页签拖入一本/)).toBeInTheDocument()
   })
 
   it('en-US 环境下未导入书籍渲染英文空提示', () => {
@@ -61,7 +64,8 @@ describe('ProgressPanel 分析进度面板组件', () => {
         <ProgressPanel />
       </I18nProvider>,
     )
-    expect(screen.getByText('Please import a book first')).toBeInTheDocument()
+    expect(screen.getByText('No deconstruction progress to show yet')).toBeInTheDocument()
+    expect(screen.getByText(/Drop a \.txt \/ \.md into the Import tab/)).toBeInTheDocument()
   })
 
   it('渲染进度条、计算完成批次与章×批状态矩阵', () => {
