@@ -92,5 +92,45 @@ class TestUiSmokeCoverage(unittest.TestCase):
                          "ui_smoke.py 依赖 Playwright，不得放回 scripts/（铁律三）")
 
 
+class TestUiSmokeSubtabs(unittest.TestCase):
+    """子页签覆盖的结构守卫。
+
+    顶层工作台能渲染 ≠ 子页签没坏（历史上 QcVisuals 在空数据时直接 return null，
+    页签变成一片空白，顶层锚点却照样命中）。SUBTABS 是防这条的，这里钉死它的形状。
+    """
+
+    def test_subtab_workbenches_exist(self):
+        import ui_smoke
+
+        known = {wb["key"] for wb in ui_smoke.WORKBENCHES}
+        for spec in ui_smoke.SUBTABS:
+            self.assertIn(spec["workbench"], known,
+                          f"SUBTABS 指向不存在的工作台 {spec['workbench']}")
+
+    def test_subtab_entries_are_complete(self):
+        import ui_smoke
+
+        for spec in ui_smoke.SUBTABS:
+            self.assertTrue(spec.get("tab"), f"缺页签名：{spec}")
+            self.assertGreaterEqual(len(spec.get("anchor", "")), 2,
+                                    f"{spec['workbench']}/{spec['tab']} 的锚点太短会误命中整页")
+
+    def test_subtab_coverage_is_not_trivial(self):
+        """覆盖量下限：防止有人把 SUBTABS 清空后脚本仍报「全过」。"""
+        import ui_smoke
+
+        self.assertGreaterEqual(len(ui_smoke.SUBTABS), 15,
+                                "子页签覆盖量骤降，检查是否被误删")
+        covered_workbenches = {s["workbench"] for s in ui_smoke.SUBTABS}
+        self.assertGreaterEqual(len(covered_workbenches), 4,
+                                "至少 4 个工作台应有子页签覆盖")
+
+    def test_no_duplicate_subtab(self):
+        import ui_smoke
+
+        pairs = [(s["workbench"], s["tab"]) for s in ui_smoke.SUBTABS]
+        self.assertEqual(len(pairs), len(set(pairs)), "SUBTABS 存在重复条目")
+
+
 if __name__ == "__main__":
     unittest.main()

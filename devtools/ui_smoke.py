@@ -54,6 +54,33 @@ WORKBENCHES: list[dict[str, Any]] = [
     {"key": "help", "label": "帮助中心", "anchor": "帮助"},
 ]
 
+# 子页签：顶层能渲染 ≠ 子页签没坏。每条 (工作台, 页签文案, 切换后必须出现的一行字)。
+# 只列「点了就会渲染正文」的页签；纯表单页签（如原文阅读无书时）用宽松锚点。
+SUBTABS: list[dict[str, str]] = [
+    # 分析拆书：5 个子页签
+    {"workbench": "analysis", "tab": "导入", "anchor": "已导入书目"},
+    {"workbench": "analysis", "tab": "原文阅读", "anchor": "原文"},
+    {"workbench": "analysis", "tab": "进度", "anchor": "进度"},
+    {"workbench": "analysis", "tab": "批次明细", "anchor": "批次"},
+    {"workbench": "analysis", "tab": "结果", "anchor": "结果"},
+    # 质量检验：4 个子页签
+    {"workbench": "quality", "tab": "单章检查", "anchor": "单章检查"},
+    {"workbench": "quality", "tab": "全书质检", "anchor": "全书"},
+    {"workbench": "quality", "tab": "QC 综合", "anchor": "QC"},
+    {"workbench": "quality", "tab": "毒点避雷", "anchor": "毒点"},
+    # 高级功能：5 个子页签
+    {"workbench": "advanced", "tab": "蒸馏", "anchor": "题材蒸馏"},
+    {"workbench": "advanced", "tab": "题材聚合", "anchor": "题材聚合"},
+    {"workbench": "advanced", "tab": "批量状态", "anchor": "批量"},
+    {"workbench": "advanced", "tab": "资产编辑", "anchor": "资产编辑"},
+    {"workbench": "advanced", "tab": "平台适配", "anchor": "平台"},
+    # 系统：4 个子页签
+    {"workbench": "system", "tab": "系统状态", "anchor": "系统状态"},
+    {"workbench": "system", "tab": "版权合规", "anchor": "合规"},
+    {"workbench": "system", "tab": "模型配置", "anchor": "模型"},
+    {"workbench": "system", "tab": "设置", "anchor": "设置"},
+]
+
 
 def _port_free(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -166,6 +193,54 @@ def run(port: int, shots_dir: str | None) -> int:
                     failures.append(wb["key"])
                 print(f"[ui-smoke] {wb['label']:<8} {'OK' if row['ok'] else 'FAIL'} "
                       + ("" if row["ok"] else " | " + " ; ".join(row["issues"])))
+
+                # —— 深入该工作台的子页签 ——
+                for spec in (s for s in SUBTABS if s["workbench"] == wb["key"]):
+                    console_errors.clear()
+                    page_errors.clear()
+                    failed_requests.clear()
+                    sub: dict[str, Any] = {
+                        "workbench": wb["key"], "tab": spec["tab"], "ok": True, "issues": [],
+                    }
+                    try:
+                        tab = page.get_by_role("tab", name=spec["tab"], exact=False).first
+                        if tab.count() == 0:
+                            sub["ok"] = False
+                            sub["issues"].append(f"找不到页签「{spec['tab']}」")
+                        else:
+                            tab.click(timeout=8_000)
+                            page.wait_for_timeout(1_000)
+                            text = page.inner_text("body")
+                            if spec["anchor"] not in text:
+                                sub["ok"] = False
+                                sub["issues"].append(f"锚点未渲染：期望「{spec['anchor']}」")
+                            if len(text.strip()) < 40:
+                                sub["ok"] = False
+                                sub["issues"].append(f"页签近乎空白（{len(text)} 字符）")
+                    except Exception as exc:  # noqa: BLE001
+                        sub["ok"] = False
+                        sub["issues"].append(f"切换失败：{type(exc).__name__}: {exc}")
+
+                    if console_errors:
+                        sub["ok"] = False
+                        sub["issues"].append(f"console.error ×{len(console_errors)}：{console_errors[:3]}")
+                    if page_errors:
+                        sub["ok"] = False
+                        sub["issues"].append(f"未捕获异常 ×{len(page_errors)}：{page_errors[:3]}")
+                    if failed_requests:
+                        sub["ok"] = False
+                        sub["issues"].append(f"失败请求 ×{len(failed_requests)}：{failed_requests[:5]}")
+
+                    if outdir and sub["ok"]:
+                        page.screenshot(
+                            path=str(outdir / f"{wb['key']}__{spec['tab']}.png"), full_page=False,
+                        )
+
+                    report.append(sub)
+                    if not sub["ok"]:
+                        failures.append(f"{wb['key']}/{spec['tab']}")
+                    print(f"[ui-smoke]   └ {spec['tab']:<8} {'OK' if sub['ok'] else 'FAIL'} "
+                          + ("" if sub["ok"] else " | " + " ; ".join(sub["issues"])))
 
             browser.close()
     finally:
