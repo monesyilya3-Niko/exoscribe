@@ -610,5 +610,59 @@ class TestPhysicalAliasFixture(unittest.TestCase):
             self.assertEqual(runs, [1], "with 体只允许执行一次（不得被吞异常后二次执行）")
 
 
+# ---------------------------------------------------------------------------
+# 5. 四类基础卡的 kind 互认（2026-11-27）
+# ---------------------------------------------------------------------------
+
+class TestBaseKindsAreDistinguishable(unittest.TestCase):
+    """四类基础卡必须能互相区分，否则错配会被静默放行。
+
+    实测缺陷：把 commercial-obs 当 voice 传进注入接口，接口不报错，
+    而是生成一份满是「（无叙述层数据）」的空壳 Prompt——用户以为注入了。
+    原实现里 voice/structure/commercial/craft 一律被判成 kind=None 放行。
+    """
+
+    VOICE = {"narration": {"pov": "third_limited"}, "dialogue": {"dialogue_ratio": 0.1}}
+    STRUCTURE = {"chapter_analyses": [{"chapter": 1}], "aggregate": {"hook_min_interval": 0}}
+    COMMERCIAL = {"payoff_density": {"per_thousand_words": 1.5}, "paywall": {"position_chapter": 12}}
+    CRAFT = {"craft_analysis": {"foreshadowing": {"techniques": []}},
+             "craft_summary": {"top_3_strengths": ["x"]}}
+
+    def test_each_base_kind_is_detected(self):
+        from gui.services import detect_asset_kind
+
+        self.assertEqual(detect_asset_kind(self.VOICE), "voice")
+        self.assertEqual(detect_asset_kind(self.STRUCTURE), "structure")
+        self.assertEqual(detect_asset_kind(self.COMMERCIAL), "commercial")
+        self.assertEqual(detect_asset_kind(self.CRAFT), "craft")
+
+    def test_mismatched_base_kind_is_rejected(self):
+        from gui.services import ServiceError, assert_asset_kind
+
+        pairs = [
+            (self.COMMERCIAL, "voice"),
+            (self.VOICE, "structure"),
+            (self.CRAFT, "commercial"),
+            (self.STRUCTURE, "craft"),
+        ]
+        for data, expected in pairs:
+            with self.assertRaises(ServiceError, msg=f"{expected} 错配未被拒绝") as ctx:
+                assert_asset_kind(data, expected, f"fake-{expected}.json")
+            self.assertEqual(ctx.exception.code, 400)
+
+    def test_matching_kind_passes(self):
+        from gui.services import assert_asset_kind
+
+        assert_asset_kind(self.VOICE, "voice", "voice-card.json")
+        assert_asset_kind(self.CRAFT, "craft", "craft-card.json")
+
+    def test_unknown_shape_still_passes(self):
+        """识别不出来仍然放行——不能因为加了识别就误伤历史资产。"""
+        from gui.services import assert_asset_kind, detect_asset_kind
+
+        self.assertIsNone(detect_asset_kind({"weird": 1}))
+        assert_asset_kind({"weird": 1}, "voice", "legacy.json")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

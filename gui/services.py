@@ -175,6 +175,21 @@ def detect_asset_kind(data: Any) -> str | None:
     if (meta.get("dimension") in _DISTILLED_DIMENSIONS
             or all(k in data for k in ("rules", "blindspots", "stats"))):
         return "distilled"
+    # 2026-11-27：四类基础卡此前一律返回 None（放行）。实测后果：
+    # 把 commercial-obs 当 voice 传进注入接口，不报错，而是生成一份
+    # 满是「（无叙述层数据）」的空壳 Prompt——用户以为注入了，其实没有。
+    # 基础卡虽无 meta.kind，但各有**招牌字段**，足以互相区分：
+    # 仍遵守「识别不出来就放行」的口径，只在能确证是另一种 kind 时才拒绝。
+    if "craft_analysis" in data or "craft_summary" in data:
+        return "craft"
+    if "chapter_analyses" in data or "aggregate" in data:
+        return "structure"
+    if any(k in data for k in ("payoff_density", "paywall", "opening_analysis",
+                              "retention_risk_points", "update_rhythm")):
+        return "commercial"
+    if any(k in data for k in ("narration", "dialogue", "emotion_handling",
+                              "imagery", "banned")):
+        return "voice"
     return None
 
 
