@@ -18,6 +18,7 @@ import DialogActions from '@mui/material/DialogActions'
 import CircularProgress from '@mui/material/CircularProgress'
 import { useApp } from '../state/AppContext'
 import { useI18n } from '../state/I18nContext'
+import EmptyState from './common/EmptyState'
 import * as clientMod from '../api/client'
 import { friendlyError } from '../api/client'
 import type {
@@ -301,8 +302,16 @@ export default function ProgressPanel({
 
   if (!book) {
     return (
-      <Box sx={{ p: 3, textAlign: 'center' }}>
-        <Typography color="text.secondary">{t('analysis_need_book')}</Typography>
+      <Box sx={{ p: 3 }}>
+        {/* 2026-11-27：旧实现只渲染一行居中的 t('analysis_need_book')（「请先导入书籍」），
+            和顶栏那条全局状态提示完全同一句——用户点进「进度」只看到一条与顶部重复的字，
+            既不知道下一步做什么，也不像同级的原文阅读/批次明细/结果那样有空态引导。
+            这里补成与兄弟页签一致的完整空态：标题 + 下一步指引。 */}
+        <EmptyState
+          title={t('analysis_prog_empty_title', '还没有可查看的拆书进度')}
+          hint={t('analysis_prog_empty_hint', '先在左侧「导入」页签拖入一本 .txt / .md 并开始拆书；已有书目时点左上角列表切换当前书。')}
+          minHeight={200}
+        />
       </Box>
     )
   }

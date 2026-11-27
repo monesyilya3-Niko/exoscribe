@@ -54,31 +54,70 @@ WORKBENCHES: list[dict[str, Any]] = [
     {"key": "help", "label": "帮助中心", "anchor": "帮助"},
 ]
 
-# 子页签：顶层能渲染 ≠ 子页签没坏。每条 (工作台, 页签文案, 切换后必须出现的一行字)。
-# 只列「点了就会渲染正文」的页签；纯表单页签（如原文阅读无书时）用宽松锚点。
-SUBTABS: list[dict[str, str]] = [
-    # 分析拆书：5 个子页签
+# 子页签：顶层能渲染 ≠ 子页签没坏。每条 (工作台, 页签文案, 内容锚点)。
+#
+# ⚠️ 锚点选择的硬规则：**锚点绝不能是该工作台的任一页签文案**。
+# 页签栏本身就在页面上，用页签文案当锚点必然命中 → 检查恒真 → 虚假「全过」。
+# 历史教训：本文件初版对分析页用了「原文」「进度」「批次」「结果」，
+# 四个全是页签文案的子串，四条检查实际全是空转（2026-11-27 自查发现）。
+# 现在的锚点一律取自各页签**正文里的独有文案**（见各条注释）。
+# 断言时还会先剥离全局框架文字与本工作台全部页签文案，再判残余内容长度。
+SUBTABS: list[dict[str, Any]] = [
+    # 分析拆书（页签：导入/原文阅读/进度/批次明细/结果）
     {"workbench": "analysis", "tab": "导入", "anchor": "已导入书目"},
-    {"workbench": "analysis", "tab": "原文阅读", "anchor": "原文"},
-    {"workbench": "analysis", "tab": "进度", "anchor": "进度"},
-    {"workbench": "analysis", "tab": "批次明细", "anchor": "批次"},
-    {"workbench": "analysis", "tab": "结果", "anchor": "结果"},
-    # 质量检验：4 个子页签
-    {"workbench": "quality", "tab": "单章检查", "anchor": "单章检查"},
-    {"workbench": "quality", "tab": "全书质检", "anchor": "全书"},
-    {"workbench": "quality", "tab": "QC 综合", "anchor": "QC"},
-    {"workbench": "quality", "tab": "毒点避雷", "anchor": "毒点"},
-    # 高级功能：5 个子页签
-    {"workbench": "advanced", "tab": "蒸馏", "anchor": "题材蒸馏"},
-    {"workbench": "advanced", "tab": "题材聚合", "anchor": "题材聚合"},
-    {"workbench": "advanced", "tab": "批量状态", "anchor": "批量"},
-    {"workbench": "advanced", "tab": "资产编辑", "anchor": "资产编辑"},
-    {"workbench": "advanced", "tab": "平台适配", "anchor": "平台"},
-    # 系统：4 个子页签
-    {"workbench": "system", "tab": "系统状态", "anchor": "系统状态"},
-    {"workbench": "system", "tab": "版权合规", "anchor": "合规"},
-    {"workbench": "system", "tab": "模型配置", "anchor": "模型"},
-    {"workbench": "system", "tab": "设置", "anchor": "设置"},
+    {"workbench": "analysis", "tab": "原文阅读", "anchor": "请在左侧选择章节开始阅读"},
+    {"workbench": "analysis", "tab": "进度", "anchor": "还没有可查看的拆书进度"},
+    {"workbench": "analysis", "tab": "批次明细", "anchor": "请先选择章节查看分析结果"},
+    {"workbench": "analysis", "tab": "结果", "anchor": "完成后在此查看结果"},
+    # 质量检验（页签：单章检查/全书质检/QC 综合/毒点避雷）
+    {"workbench": "quality", "tab": "单章检查", "anchor": "还没有检查结果"},
+    {"workbench": "quality", "tab": "全书质检", "anchor": "章节目录路径"},
+    {"workbench": "quality", "tab": "QC 综合", "anchor": "历史报告"},
+    {"workbench": "quality", "tab": "毒点避雷", "anchor": "一键扫描毒点"},
+    # 高级功能（页签：蒸馏/题材聚合/批量状态/资产编辑/平台适配）
+    {"workbench": "advanced", "tab": "蒸馏", "anchor": "可蒸馏书目"},
+    {"workbench": "advanced", "tab": "题材聚合", "anchor": "题材包预览"},
+    {"workbench": "advanced", "tab": "批量状态", "anchor": "批量拆书状态"},
+    {"workbench": "advanced", "tab": "资产编辑", "anchor": "资产 JSON 内容"},
+    {"workbench": "advanced", "tab": "平台适配", "anchor": "多平台合规与签约诊断"},
+    # 系统（页签：系统状态/版权合规/模型配置/设置）
+    {"workbench": "system", "tab": "系统状态", "anchor": "数据统计"},
+    {"workbench": "system", "tab": "版权合规", "anchor": "版权合规扫描"},
+    {"workbench": "system", "tab": "模型配置", "anchor": "模型管理"},
+    {"workbench": "system", "tab": "设置", "anchor": "系统设置"},
+]
+
+# 功能流：不只是「页面渲染出来了」，而是**真点按钮、真出结果**。
+# 这是「功能是不是假的」最直接的判据——渲染对但点了没反应，正是用户抱怨的那类。
+SAMPLE_TEXT = (
+    "这一刻，时间仿佛凝固了。林渊瞳孔猛然收缩，倒吸了一口凉气。\n"
+    "“你竟然敢背叛我？”他嘴角勾起一抹玩味的笑意，眼中闪过一丝复杂的神色。\n"
+    "命运的齿轮在这一刻悄然转动。人物内心充满了愤怒与悲伤，情绪无比激烈。\n"
+    "不得不说，这个计划意味着我们将要面对前所未有的挑战。然而不仅如此，\n"
+    "他深知，这不仅仅是一场战斗，更是一场关于尊严与信念的考验。"
+)
+
+FLOWS: list[dict[str, Any]] = [
+    {
+        "name": "单章质检出分",
+        "workbench": "质量检验",
+        "tab": "单章检查",
+        "steps": [
+            ("fill", "或粘贴章节正文", SAMPLE_TEXT),
+            ("click", "检查"),
+            ("wait_text", "不通过"),   # 该样本应判 FAIL；前端本地化渲染为「不通过」
+            ("wait_text", "字数"),     # 12 维明细里必然有字数项，证明真的出了逐维结果
+        ],
+    },
+    {
+        "name": "题材聚合出预览",
+        "workbench": "高级功能",
+        "tab": "题材聚合",
+        "steps": [
+            ("click", "生成聚合预览"),
+            ("wait_text", "聚合预览已生成"),
+        ],
+    },
 ]
 
 
@@ -103,6 +142,25 @@ def _wait_ready(port: int, timeout: float = 60.0) -> bool:
         except (urllib.error.URLError, OSError):
             time.sleep(0.5)
     return False
+
+
+# 全局框架文字（左导航 + 顶栏 + 版本号 + 全局状态提示）。判定子页签内容前必须剥掉，
+# 否则「页面只要没白屏」就能通过，等于没检查。
+CHROME_MARKERS = (
+    "暮冬念春", "全功能工作台", "进阶", "搜索…", "Ctrl+K",
+    "首页", "分析拆书", "辅助写作", "质量检验", "更多工具", "资产库", "高级功能",
+    "系统", "设置", "管理后台", "帮助中心", "v1.3.1", "空闲", "请先导入书籍",
+)
+
+
+def _strip_chrome(text: str, tab_labels: list[str]) -> str:
+    """剥掉全局框架文字与本组页签文案，返回残余正文（去掉全部空白后）。"""
+    out = text
+    for marker in CHROME_MARKERS:
+        out = out.replace(marker, " ")
+    for label in tab_labels:
+        out = out.replace(label, " ")
+    return "".join(out.split())
 
 
 def run(port: int, shots_dir: str | None) -> int:
@@ -211,7 +269,15 @@ def run(port: int, shots_dir: str | None) -> int:
                             tab.click(timeout=8_000)
                             page.wait_for_timeout(1_000)
                             text = page.inner_text("body")
-                            if spec["anchor"] not in text:
+                            labels = [s["tab"] for s in SUBTABS if s["workbench"] == wb["key"]]
+                            residual = _strip_chrome(text, labels)
+                            # 剥掉框架与页签文案后，仍必须有实质内容——这是「不空转」的关键
+                            if len(residual) < 8:
+                                sub["ok"] = False
+                                sub["issues"].append(
+                                    f"剥离框架/页签文案后内容仅 {len(residual)} 字符：{residual!r}"
+                                )
+                            if spec.get("anchor") and spec["anchor"] not in text:
                                 sub["ok"] = False
                                 sub["issues"].append(f"锚点未渲染：期望「{spec['anchor']}」")
                             if len(text.strip()) < 40:
@@ -242,7 +308,53 @@ def run(port: int, shots_dir: str | None) -> int:
                     print(f"[ui-smoke]   └ {spec['tab']:<8} {'OK' if sub['ok'] else 'FAIL'} "
                           + ("" if sub["ok"] else " | " + " ; ".join(sub["issues"])))
 
+            # —— 功能流：真点按钮、真出结果（必须在关浏览器之前） ——
+            for flow in FLOWS:
+                console_errors.clear()
+                page_errors.clear()
+                failed_requests.clear()
+                row_f: dict[str, Any] = {"flow": flow["name"], "ok": True, "issues": []}
+                try:
+                    page.get_by_role("button", name=flow["workbench"], exact=False).first.click(timeout=8_000)
+                    page.wait_for_timeout(900)
+                    page.get_by_role("tab", name=flow["tab"], exact=False).first.click(timeout=8_000)
+                    page.wait_for_timeout(900)
+                    for step in flow["steps"]:
+                        kind = step[0]
+                        if kind == "fill":
+                            page.get_by_label(step[1], exact=False).first.fill(step[2])
+                        elif kind == "click":
+                            page.get_by_role("button", name=step[1], exact=False).first.click(timeout=8_000)
+                            page.wait_for_timeout(2_500)
+                        elif kind == "wait_text":
+                            page.wait_for_timeout(1_500)
+                            if step[1] not in page.inner_text("body"):
+                                row_f["ok"] = False
+                                row_f["issues"].append(f"结果里没有出现「{step[1]}」")
+                except Exception as exc:  # noqa: BLE001
+                    row_f["ok"] = False
+                    row_f["issues"].append(f"流程失败：{type(exc).__name__}: {exc}")
+
+                if console_errors:
+                    row_f["ok"] = False
+                    row_f["issues"].append(f"console.error ×{len(console_errors)}：{console_errors[:3]}")
+                if page_errors:
+                    row_f["ok"] = False
+                    row_f["issues"].append(f"未捕获异常 ×{len(page_errors)}：{page_errors[:3]}")
+                if failed_requests:
+                    row_f["ok"] = False
+                    row_f["issues"].append(f"失败请求 ×{len(failed_requests)}：{failed_requests[:5]}")
+
+                if outdir:
+                    page.screenshot(path=str(outdir / f"flow__{flow['name']}.png"), full_page=True)
+                report.append(row_f)
+                if not row_f["ok"]:
+                    failures.append(f"flow:{flow['name']}")
+                print(f"[ui-smoke] ≡ {flow['name']:<12} {'OK' if row_f['ok'] else 'FAIL'} "
+                      + ("" if row_f["ok"] else " | " + " ; ".join(row_f["issues"])))
+
             browser.close()
+
     finally:
         proc.terminate()
         try:

@@ -112,7 +112,10 @@ class TestUiSmokeSubtabs(unittest.TestCase):
 
         for spec in ui_smoke.SUBTABS:
             self.assertTrue(spec.get("tab"), f"缺页签名：{spec}")
-            self.assertGreaterEqual(len(spec.get("anchor", "")), 2,
+            anchor = spec.get("anchor")
+            self.assertTrue(anchor, f"{spec['workbench']}/{spec['tab']} 缺锚点——"
+                                    "没有锚点就只能靠残余长度判断，容易被框架文字蒙混过去")
+            self.assertGreaterEqual(len(anchor), 2,
                                     f"{spec['workbench']}/{spec['tab']} 的锚点太短会误命中整页")
 
     def test_subtab_coverage_is_not_trivial(self):
@@ -130,6 +133,54 @@ class TestUiSmokeSubtabs(unittest.TestCase):
 
         pairs = [(s["workbench"], s["tab"]) for s in ui_smoke.SUBTABS]
         self.assertEqual(len(pairs), len(set(pairs)), "SUBTABS 存在重复条目")
+
+    def test_anchor_is_not_a_tab_label(self):
+        """核心防空转守卫：锚点不得是任一页签文案的子串。
+
+        页签文案本身就渲染在页面上，用它当锚点必然命中，检查恒真——
+        这是最容易写出来也最难发现的假测试。2026-11-27 本文件初版就踩过：
+        分析页四条锚点「原文/进度/批次/结果」全是页签文案子串，全部空转。
+        """
+        import ui_smoke
+
+        labels_by_wb: dict[str, set[str]] = {}
+        for spec in ui_smoke.SUBTABS:
+            labels_by_wb.setdefault(spec["workbench"], set()).add(spec["tab"])
+
+        offenders: list[str] = []
+        for spec in ui_smoke.SUBTABS:
+            anchor = spec.get("anchor")
+            if not anchor:
+                continue
+            for label in labels_by_wb[spec["workbench"]]:
+                if anchor in label:
+                    offenders.append(
+                        f"{spec['workbench']}/{spec['tab']}：锚点「{anchor}」"
+                        f"是页签文案「{label}」的子串 → 检查必然空转"
+                    )
+        self.assertEqual(offenders, [], "\n".join(offenders))
+
+    def test_strip_chrome_really_strips(self):
+        """剥壳函数必须真的能把「只有框架文字」的页面剥成空。"""
+        import ui_smoke
+
+        chrome_only = (
+            "暮冬念春 全功能工作台 进阶 中 搜索… Ctrl+K 创作 首页 分析拆书 辅助写作 "
+            "质量检验 更多工具 资产库 高级功能 管理 系统 设置 管理后台 帮助 帮助中心 "
+            "v1.3.1 空闲 请先导入书籍 导入 原文阅读 进度 批次明细 结果"
+        )
+        residual = ui_smoke._strip_chrome(chrome_only, ["导入", "原文阅读", "进度", "批次明细", "结果"])
+        self.assertLess(len(residual), 8,
+                        f"纯框架文字剥完仍剩 {len(residual)} 字符：{residual!r}——剥壳失效")
+
+    def test_strip_chrome_keeps_real_content(self):
+        """反向守卫：真实内容不得被误剥掉。"""
+        import ui_smoke
+
+        with_content = "暮冬念春 系统状态 数据统计 资产 143 个 | 报告 29 份"
+        residual = ui_smoke._strip_chrome(with_content, ["系统状态", "版权合规"])
+        self.assertIn("数据统计", residual)
+        self.assertIn("143", residual)
 
 
 if __name__ == "__main__":

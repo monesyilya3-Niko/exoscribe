@@ -671,6 +671,14 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '请选择或填写要体检的书目目录',
     'en-US': 'Pick or type the book directory to audit.',
   },
+  analysis_prog_empty_title: {
+    'zh-CN': '还没有可查看的拆书进度',
+    'en-US': 'No deconstruction progress to show yet',
+  },
+  analysis_prog_empty_hint: {
+    'zh-CN': '先在左侧「导入」页签拖入一本 .txt / .md 并开始拆书；已有书目时点左上角列表切换当前书。',
+    'en-US': 'Drop a .txt / .md into the Import tab to start; with existing books, switch via the top-left list.',
+  },
   analysis_import_batch_hint: {
     'zh-CN': '支持批量：一次拖入多个 .txt/.md 自动队列导入',
     'en-US': 'Batch supported: drop multiple .txt/.md files for queued import',
