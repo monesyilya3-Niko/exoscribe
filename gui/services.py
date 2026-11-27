@@ -58,6 +58,44 @@ _MERGE_SKIP_KEYS = frozenset({
     "_meta", "model", "tokens", "status", "message", "note", "error", "detail",
 })
 
+#: 结构性字典键：值看起来像「以名称为键的容器」，但键其实是**维度名**。
+#: 这类键必须按 dict 合并，不能折成列表（否则下游整块丢弃）。
+#: craft_analysis：十维笔法（foreshadowing / pov_control / …），每维 {"techniques": [...]}。
+_MERGE_STRUCT_KEYS = frozenset({"craft_analysis"})
+
+
+def _merge_struct_dict(bucket: dict[str, Any], incoming: dict[str, Any]) -> None:
+    """把 incoming 的维度并进 bucket：dim 取并集，``techniques`` 列表拼接去重。"""
+    for dim, val in incoming.items():
+        if not isinstance(val, dict):
+            bucket.setdefault(dim, val)
+            continue
+        cur = bucket.get(dim)
+        if not isinstance(cur, dict):
+            bucket[dim] = dict(val)
+            continue
+        incoming_techs = val.get("techniques")
+        if isinstance(incoming_techs, list):
+            cur_techs = cur.get("techniques")
+            if not isinstance(cur_techs, list):
+                cur_techs = []
+            seen = {
+                json.dumps(t, ensure_ascii=False, sort_keys=True)
+                for t in cur_techs if isinstance(t, dict)
+            }
+            for tech in incoming_techs:
+                if not isinstance(tech, dict):
+                    continue
+                key = json.dumps(tech, ensure_ascii=False, sort_keys=True)
+                if key not in seen:
+                    seen.add(key)
+                    cur_techs.append(tech)
+            cur["techniques"] = cur_techs
+        for k2, v2 in val.items():
+            if k2 == "techniques":
+                continue
+            cur.setdefault(k2, v2)
+
 
 class ServiceError(Exception):
     """服务层业务错误，携带 HTTP 状态码。"""
@@ -2198,6 +2236,16 @@ def _assemble_after_analysis(book_id: str, genre: str,
                 continue
             for k, v in part.items():
                 if k in _MERGE_SKIP_KEYS:
+                    continue
+                # 2026-11-27 修：结构性字典（craft_analysis 的十维）**不能**走
+                # 「容器键 → 列表」折算。它的值虽然全是 dict，但键是维度名
+                # （foreshadowing/pov_control/…）而不是条目名，折成列表后
+                # assemble_craft_card 看到 list 就整块丢弃——实测 pass5 每批
+                # 25–58KB 的分析，最终 craft-card 里 craft_analysis 是 {}。
+                if k in _MERGE_STRUCT_KEYS and isinstance(v, dict):
+                    bucket = merged.setdefault(k, {})
+                    if isinstance(bucket, dict):
+                        _merge_struct_dict(bucket, v)
                     continue
                 items = _as_items(k, v)
                 if items is not None:
