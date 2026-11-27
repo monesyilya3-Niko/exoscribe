@@ -108,3 +108,6 @@ Thumbs.db
 desktop.ini
 # 一次性只读审计产物（子代理生成，本地留存不入库）
 audit_reports/
+
+# UI 冒烟截图（一次性验收产物）
+_ui_shots/

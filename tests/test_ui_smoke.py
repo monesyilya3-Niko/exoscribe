@@ -1,0 +1,96 @@
+"""浏览器级 UI 冒烟脚本的结构守卫（2026-11-27）。
+
+`devtools/ui_smoke.py` 用真 Chromium 点一遍各工作台，是仓库里唯一能发现
+「控制台报错但单测全绿」「点进去白屏」这类缺陷的工具。
+
+它最大的失效方式是**悄悄变旧**：新增一个工作台却没加进 WORKBENCHES，
+脚本照样全绿，给出虚假的「全过」结论。这里把覆盖集合钉死。
+
+另注：脚本放在 `devtools/` 而非 `scripts/`，因为铁律三要求 scripts/ 零第三方依赖，
+而它必须用 Playwright。`tests/test_stdlib_only.py` 的 RUNTIME_DIRS 不含本目录。
+"""
+from __future__ import annotations
+
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+_DEVTOOLS = ROOT / "devtools"
+if str(_DEVTOOLS) not in sys.path:
+    sys.path.insert(0, str(_DEVTOOLS))
+
+_NAV = ROOT / "gui" / "web" / "src" / "layout" / "WorkbenchNav.tsx"
+
+
+def _declared_keys() -> set[str]:
+    """从 WorkbenchNav.tsx 的 WorkbenchKey 联合类型里取所有工作台键。"""
+    text = _NAV.read_text(encoding="utf-8")
+    m = re.search(r"export\s+type\s+WorkbenchKey\s*=\s*(.+?)\n\n", text, re.S)
+    if not m:
+        raise AssertionError("未能从 WorkbenchNav.tsx 解析出 WorkbenchKey 联合类型")
+    return set(re.findall(r"'([a-z]+)'", m.group(1)))
+
+
+class TestUiSmokeCoverage(unittest.TestCase):
+    def test_every_workbench_has_a_smoke_entry(self):
+        """除 admin（需登录）外，每个工作台都必须被冒烟脚本覆盖。"""
+        import ui_smoke
+
+        covered = {wb["key"] for wb in ui_smoke.WORKBENCHES}
+        declared = _declared_keys()
+        # admin 需要管理员登录才能进，冒烟脚本有意不覆盖。
+        expected = declared - {"admin"}
+
+        # 非空转自检：解析结果必须真的是一组工作台，否则上面的子集判断等于空转
+        self.assertGreaterEqual(len(declared), 9, f"WorkbenchKey 解析结果异常：{sorted(declared)}")
+        self.assertIn("analysis", declared, "WorkbenchKey 里没有 analysis，解析大概率失效")
+
+        missing = expected - covered
+        self.assertFalse(
+            missing,
+            f"ui_smoke.WORKBENCHES 漏了工作台 {sorted(missing)}——"
+            "新增工作台必须同步加入冒烟，否则脚本会给出虚假的「全过」",
+        )
+
+        # 反向自检：真的漏掉一个时必须能被检出（证明判据不是恒真）
+        self.assertTrue(
+            expected - (covered - {sorted(expected)[0]}),
+            "移除一个工作台后判据仍未报错——说明这条守卫是空转的",
+        )
+
+    def test_smoke_entries_have_real_shape(self):
+        import ui_smoke
+
+        for wb in ui_smoke.WORKBENCHES:
+            self.assertIsInstance(wb.get("key"), str)
+            self.assertIsInstance(wb.get("label"), str)
+            self.assertTrue(wb.get("anchor"), f"{wb.get('key')} 缺少 anchor 锚点")
+            self.assertGreaterEqual(len(wb["anchor"]), 2, "锚点太短会误命中整页")
+
+    def test_keys_are_unique(self):
+        import ui_smoke
+
+        keys = [wb["key"] for wb in ui_smoke.WORKBENCHES]
+        self.assertEqual(len(keys), len(set(keys)), "WORKBENCHES 存在重复 key")
+
+    def test_cli_entry_is_sane(self):
+        import ui_smoke
+
+        # --help 必须可用（0）
+        with self.assertRaises(SystemExit) as ctx:
+            ui_smoke.main(["--help"])
+        self.assertEqual(ctx.exception.code, 0)
+
+    def test_lives_outside_runtime_dirs(self):
+        """铁律三：带第三方依赖的脚本不得落在 scripts/ 或 gui/。"""
+        self.assertTrue((ROOT / "devtools" / "ui_smoke.py").is_file())
+        self.assertFalse((ROOT / "scripts" / "ui_smoke.py").exists(),
+                         "ui_smoke.py 依赖 Playwright，不得放回 scripts/（铁律三）")
+
+
+if __name__ == "__main__":
+    unittest.main()
