@@ -467,5 +467,106 @@ class TestAssembleAfterAnalysis(unittest.TestCase):
             "原文整句被原样写进了 voice-card——compliance 会判「连续 12 字匹配原文」REJECT")
 
 
+    def test_all_four_cards_keep_the_fields_downstream_actually_reads(self):
+        """整卡完整性契约：四张卡里「下游真的会读」的字段不得为空。
+
+        2026-11 连续踩到三次同形态缺陷——CLI 有某步、GUI 没有，字段被静默丢掉：
+          · craft_analysis（十维笔法）被 _merge 折成列表后整块丢弃 → 笔法卡只剩摘要
+          · dialogue.dialogue_ratio 没回填 → 报告「对白占比」永远不渲染
+          · 原文清洗缺失 → 合规 REJECT（潜在风险）
+        这条用例把「四张卡各自的招牌字段」钉死，任何一个再次被静默丢弃都会红。
+        """
+        # 完整的一套 pass 产出
+        # 重新登记本书，带上实测 dialogue_ratio（setUp 里的默认 metrics 没有该字段）
+        with self.services._books_lock:
+            self.services._books_put_locked(self.book_id, {
+                "title": "测试书",
+                "source_path": str(Path(self._tmp) / "source.txt"),
+                "chapters": [("第1章", "正文")],
+                "metrics": {
+                    "total_chars": 60000,
+                    "sentence_count": 2400,
+                    "avg_sentence_len": 18.5,
+                    "short_ratio": 0.34,
+                    "long_ratio": 0.12,
+                    "paragraph_count": 520,
+                    "dialogue_ratio": 0.1532,
+                },
+            })
+        self._write_batch(1, 0, "pass1_structure", {
+            "chapter_analyses": [{
+                "chapter": 1, "title": "第1章", "role": "转折",
+                "beats": ["起", "承"], "hook": {"type": "悬念揭示"},
+                "foreshadow": {"planted": ["残剑"]},
+            }],
+            "aggregate": {
+                # 校验器要求这组字段齐全（真实 pass1 产出也是这个形态）
+                "hook_type_freq": {"悬念揭示": 1},
+                "hook_min_interval": 0,
+                "climax_cycle": "样本仅 1 章，暂无法判定",
+                "foreshadow_avg_span": 0,
+                "foreshadow_max_span": 0,
+                "foreshadow_concurrent_open": 1,
+            },
+        })
+        self._write_batch(1, 0, "pass2_character", {
+            "characters": [{"name": "林昭", "role": "主角",
+                            "speech_signature": {"never_says": ["本座"]}}],
+        })
+        self._write_batch(1, 0, "pass3_style", self._rich_pass3())
+        self._write_batch(1, 0, "pass4_commercial", {
+            "payoff_density": {"per_thousand_words": 1.5, "payoff_types": []},
+            "opening_analysis": {"chapter_1": {"hook_position": 200}},
+            "paywall": {"position_chapter": 12},
+            "update_rhythm": {"chapters_per_day": 2},
+            "retention_risk_points": [{"position": "第3章", "reason": "节奏慢"}],
+        })
+        self._write_batch(1, 0, "pass5_craft", {
+            "craft_analysis": {"foreshadowing": {"techniques": [
+                {"name": "废铁伏笔", "skeleton": "S", "effect": "E",
+                 "description": "D", "anti_pattern": "A"}]}},
+            "craft_summary": {"top_3_strengths": ["废铁伏笔"]},
+        })
+
+        written = self.services._assemble_after_analysis(
+            self.book_id, "urban", self._chapters(3), self._state())
+        self.assertEqual(len(written), 4, f"四张卡应全部产出，实际 {written}")
+
+        root = self.config.ASSETS_ROOT
+
+        def card(kind: str) -> dict:
+            return json.loads((root / f"{self.book_id}-{kind}.json")
+                              .read_text(encoding="utf-8-sig"))
+
+        voice = card("voice-card")
+        self.assertTrue((voice.get("dialogue") or {}).get("character_voices"),
+                        "voice-card 丢了 character_voices")
+        self.assertAlmostEqual(
+            float((voice.get("dialogue") or {}).get("dialogue_ratio") or 0),
+            0.1532, places=4, msg="voice-card 丢了实测 dialogue_ratio")
+        rhythm = ((voice.get("narration") or {}).get("sentence_rhythm") or {})
+        self.assertTrue(any(rhythm.values()), "voice-card 的句长三项全为 0")
+
+        structure = card("structure-obs")
+        self.assertTrue(structure.get("chapter_analyses"),
+                        "structure-obs 丢了 chapter_analyses")
+
+        commercial = card("commercial-obs")
+        self.assertTrue((commercial.get("payoff_density") or {}),
+                        "commercial-obs 丢了 payoff_density")
+        self.assertTrue(commercial.get("retention_risk_points"),
+                        "commercial-obs 丢了 retention_risk_points")
+
+        craft = card("craft-card")
+        analysis = craft.get("craft_analysis") or {}
+        self.assertIsInstance(analysis, dict, "craft_analysis 不是字典（被折成列表了）")
+        self.assertTrue(analysis, "craft-card 的 craft_analysis 为空——十维笔法整块丢失")
+        self.assertTrue(
+            sum(len((v or {}).get("techniques") or [])
+                for v in analysis.values() if isinstance(v, dict)) > 0,
+            "craft-card 里一条技法都没有")
+        self.assertTrue(craft.get("craft_summary"), "craft-card 丢了 craft_summary")
+
+
 if __name__ == "__main__":
     unittest.main()

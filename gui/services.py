@@ -58,10 +58,21 @@ _MERGE_SKIP_KEYS = frozenset({
     "_meta", "model", "tokens", "status", "message", "note", "error", "detail",
 })
 
-#: 结构性字典键：值看起来像「以名称为键的容器」，但键其实是**维度名**。
-#: 这类键必须按 dict 合并，不能折成列表（否则下游整块丢弃）。
+#: 结构性字典键：值看起来像「以名称为键的容器」，但键其实是**维度名/字段名**。
+#: 这类键必须按 dict 合并，不能折成列表（否则下游整块丢弃或校验失败）。
 #: craft_analysis：十维笔法（foreshadowing / pov_control / …），每维 {"techniques": [...]}。
+#: 注：2026-11-27 起 `_as_items` 已改为**白名单**（见 _MERGE_LIST_FORM_KEYS），
+#: 这个集合保留作显式声明，合并时走 _merge_struct_dict 以支持技法拼接去重。
 _MERGE_STRUCT_KEYS = frozenset({"craft_analysis"})
+
+#: 真的「以条目名为键」的容器键 —— 只有这些允许从 dict 折成 list。
+#: 其余 dict 一律按 dict 合并，避免把结构字典（aggregate / opening_analysis /
+#: payoff_density / paywall / update_rhythm …）折成列表后校验失败、整卡被丢弃。
+_MERGE_LIST_FORM_KEYS = frozenset({
+    "characters",          # pass2：{"唐雨": {...}} → [{name: 唐雨, ...}]
+    "character_voices",    # pass2/pass3：同上
+    "voices",
+})
 
 
 def _merge_struct_dict(bucket: dict[str, Any], incoming: dict[str, Any]) -> None:
@@ -2184,15 +2195,24 @@ def _assemble_after_analysis(book_id: str, genre: str,
         def _as_items(key: str, val: Any) -> list | None:
             """把值折算成可合并的 list；不是列表语义时返回 None。
 
-            ⚠️ 只有 **dict-of-dict / dict-of-str**（容器键形态，如
-            ``{"唐雨": {...}}``）才折算成 ``[{name: 唐雨, ...}]``。
-            普通 list 原样返回——``banned.words`` 是字符串列表，
-            把它包装成 ``{"name": "不禁"}`` 会让校验器报"条目应为非空字符串"。
+            ⚠️ 2026-11-27 改为**显式白名单**。此前用的是「值全是 dict/str 就当
+            以名称为键的容器」这条启发式，结果把 schema 里的**结构字典**也折成了
+            ``[{name: 字段名, ...}]``：
+
+              · ``craft_analysis``（十维笔法）→ 折成列表后组装器整块丢弃，
+                笔法卡只剩摘要（实测 pass5 每批 25–58KB 全丢）
+              · ``aggregate`` / ``opening_analysis`` → 折成列表后校验器报
+                「应为对象，实际 list」→ **整张 structure-obs / commercial-obs
+                被静默跳过不落盘**，用户只看到「分析完成」却没有卡
+
+            现在只有 ``_MERGE_LIST_FORM_KEYS`` 里这些**真的是以条目名为键**的才折算，
+            其余一律按 dict 合并（列表值仍然逐项合并去重）。
             """
             if isinstance(val, list):
                 return list(val)
             if isinstance(val, dict):
-                # 只有当**所有**值都是 dict/str 时才视为"以角色名/条目名为键的容器"
+                if key not in _MERGE_LIST_FORM_KEYS:
+                    return None
                 if not val or not all(isinstance(b, (dict, str)) for b in val.values()):
                     return None
                 out = []
