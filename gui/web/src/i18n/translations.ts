@@ -3918,6 +3918,18 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '共性阈值',
     'en-US': 'Common Thresholds',
   },
+  aggregate_tier_iron: {
+    'zh-CN': '铁律（≥80% 书一致）',
+    'en-US': 'Iron rules (≥80% of books)',
+  },
+  aggregate_tier_suggest: {
+    'zh-CN': '建议（40–80%）',
+    'en-US': 'Suggestions (40–80%)',
+  },
+  aggregate_tier_personal: {
+    'zh-CN': '个人特色（<40%，不入包）',
+    'en-US': 'Personal traits (<40%, excluded)',
+  },
   aggregate_features: {
     'zh-CN': '特征频次',
     'en-US': 'Feature Rates',

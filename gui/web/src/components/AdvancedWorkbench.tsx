@@ -296,20 +296,47 @@ function AggregatePanel() {
             </Box>
             {Object.keys(thresholds).length > 0 && (
               <>
-                <Typography variant="caption" color="text.secondary">{t('aggregate_thresholds', '共性阈值')}</Typography>
-                <Box component="pre" sx={{ fontSize: 12, p: 1, bgcolor: 'action.hover', borderRadius: 1, overflow: 'auto', mb: 1 }}>{JSON.stringify(thresholds, null, 2)}</Box>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75 }}>{t('aggregate_thresholds', '共性阈值')}</Typography>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 1.5 }}>
+                  {([
+                    ['iron', t('aggregate_tier_iron', '铁律（≥80% 书一致）'), 'success'],
+                    ['suggest', t('aggregate_tier_suggest', '建议（40–80%）'), 'warning'],
+                    ['personal', t('aggregate_tier_personal', '个人特色（<40%，不入包）'), 'default'],
+                  ] as const).map(([key, label, color]) => {
+                    const arr = thresholds[key]
+                    if (!Array.isArray(arr) || arr.length === 0) return null
+                    return (
+                      <Box key={key}>
+                        <Typography variant="caption" sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}>{label}</Typography>
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+                          {arr.map((v) => (
+                            <Chip key={String(v)} label={String(v)} size="small" variant="outlined" color={color as 'success' | 'warning' | 'default'} />
+                          ))}
+                        </Box>
+                      </Box>
+                    )
+                  })}
+                </Box>
               </>
             )}
             {Object.keys(featureRates).length > 0 && (
               <>
-                <Typography variant="caption" color="text.secondary">{t('aggregate_features', '特征频次')}</Typography>
-                <Box component="pre" sx={{ fontSize: 12, p: 1, bgcolor: 'action.hover', borderRadius: 1, overflow: 'auto', mb: 1 }}>{JSON.stringify(featureRates, null, 2)}</Box>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75 }}>
+                  {t('aggregate_features', '特征频次')}（{Object.keys(featureRates).length}）
+                </Typography>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mb: 1.5, maxHeight: 160, overflow: 'auto' }}>
+                  {Object.entries(featureRates)
+                    .sort((a, b) => Number(b[1]) - Number(a[1]))
+                    .map(([k, v]) => (
+                      <Chip key={k} label={`${k} · ${v}`} size="small" variant="outlined" sx={{ height: 20, fontSize: 11 }} />
+                    ))}
+                </Box>
               </>
             )}
             {typeof result.prompt === 'string' && result.prompt && (
               <>
-                <Typography variant="caption" color="text.secondary">{t('aggregate_prompt', '写入提示词')}</Typography>
-                <Box component="pre" sx={{ fontSize: 12, p: 1, bgcolor: 'action.hover', borderRadius: 1, overflow: 'auto', whiteSpace: 'pre-wrap', mb: 1 }}>{String(result.prompt)}</Box>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>{t('aggregate_prompt', '写入提示词')}</Typography>
+                <Box component="pre" sx={{ fontSize: 11.5, p: 1.5, bgcolor: 'action.hover', borderRadius: 1, overflow: 'auto', whiteSpace: 'pre-wrap', maxHeight: 220, mb: 1 }}>{String(result.prompt)}</Box>
               </>
             )}
             {typeof result.note === 'string' && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>{String(result.note)}</Typography>}
