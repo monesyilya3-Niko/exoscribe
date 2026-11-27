@@ -1033,9 +1033,12 @@ def _run_generate(task_id: str, voice_data: dict, system: str, req: dict) -> Non
         # 2026-11-25 实测缺陷：写作链路写死 max_tokens=6000。推理型模型
         # （deepseek-4.1-flash 等）会把 6000 全烧在 thinking 上，正文一个字
         # 都留不下 → 返回空正文 → 整个写作任务直接失败。
-        # 现在按「目标字数」推算正文所需 token，再为推理留一倍余量，
-        # 下限 8192。llm_client 仍会按模型上下文窗口再收紧一次。
-        write_tokens = max(8192, int(req["words"] * 2.5) + 4096)
+        # 现在按「目标字数」推算正文所需 token，再为推理留一倍余量。
+        # 2026-11-27 再实测：8192 仍不够（两个候选模型都是
+        # completion_tokens=8192 / textlen=0），故下限提到 16384；
+        # llm_client 还会在「空正文」时自动把预算翻倍重试（上限 32K），
+        # 并按模型上下文窗口收紧，两条防线一起兜住。
+        write_tokens = max(16384, int(req["words"] * 2.5) + 8192)
 
         for attempt in range(1, max_attempts + 1):
             with _WRITING_LOCK:

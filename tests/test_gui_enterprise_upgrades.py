@@ -153,6 +153,10 @@ class TestGuiBackendEnterpriseUpgrades(unittest.TestCase):
     def setUp(self):
         services._BOOKS.clear()
         services._runtime.clear()
+        # 2026-11-27：ASSETS_ROOT 此前靠别的用例顺手创建，单跑本类时
+        # 会在 write_text 处抛 FileNotFoundError——测试顺序依赖会让人
+        # 误以为「改坏了」，也让单独跑某条用例失去意义。
+        config.ASSETS_ROOT.mkdir(parents=True, exist_ok=True)
 
     def test_analysis_circuit_breaker_on_402_and_offline_takeover(self):
         book_fp = config.CORPUS_DIR / "breaker_novel.txt"

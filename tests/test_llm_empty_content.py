@@ -189,18 +189,65 @@ class TestEmptyContentNotRetryable(unittest.TestCase):
             self.fail("应当抛 LLMError")
 
     def test_chat_one_does_not_retry_empty_content(self):
-        """端到端：retries=3 时空正文也只调用一次。"""
+        """**非预算耗尽**的空正文仍然只发一次（没有可加的额度就没必要重试）。
+
+        2026-11-27 修订：原用例用 finish_reason="length"（= 预算耗尽）来断言
+        「只发一次」，理由写的是「max_tokens 和 prompt 都没变」。现在预算耗尽的
+        空正文会**把 max_tokens 翻倍重试**（预算变了，理由不再成立），
+        所以这条用例改用「无 finish_reason」的普通空正文来守原意。
+        """
         attempts = []
 
         def fake_post(*a, **k):
             attempts.append(1)
-            return _response(None, "length", 32)
+            return _response(None, None, 32)
 
         with mock.patch.object(llm_client, "_post_json", side_effect=fake_post), \
              mock.patch.object(llm_client, "resolve_api_key", return_value="k"):
             with self.assertRaises(llm_client.LLMError):
                 llm_client._chat_one("m1", _model(), "u", "s", 32, 0.3, 3, None, False)
-        self.assertEqual(len(attempts), 1, "空正文不该重试")
+        self.assertEqual(len(attempts), 1, "非预算耗尽的空正文不该重试")
+
+    def test_budget_exhausted_empty_content_escalates_max_tokens(self):
+        """预算耗尽的空正文：每次重试都把 max_tokens 翻倍（2026-11-27）。
+
+        实测背景：写作链路按字数算出 8192，两个推理模型仍然
+        completion_tokens=8192 / textlen=0 —— 整个写作任务直接失败。
+        加预算重发才是有效动作，原样重发才是纯烧钱。
+        """
+        seen: list[int] = []
+
+        def fake_post(*a, **k):
+            payload = a[1] if len(a) > 1 else (k.get("payload") or {})
+            seen.append(payload.get("max_tokens"))
+            return _response(None, "length", payload.get("max_tokens"))
+
+        with mock.patch.object(llm_client, "_post_json", side_effect=fake_post), \
+             mock.patch.object(llm_client, "resolve_api_key", return_value="k"):
+            with self.assertRaises(llm_client.LLMError):
+                llm_client._chat_one("m1", _model(), "u", "s", 512, 0.3, 3, None, False)
+
+        self.assertGreater(len(seen), 1, "预算耗尽的空正文应当加大预算重试")
+        # 每次都必须严格变大，否则就是纯烧钱
+        for prev, cur in zip(seen, seen[1:], strict=False):
+            self.assertGreater(cur, prev, f"max_tokens 没有增加：{seen}")
+
+    def test_escalation_is_capped(self):
+        """预算上调有上限，不能无限翻倍把钱烧光。"""
+        seen: list[int] = []
+
+        def fake_post(*a, **k):
+            payload = a[1] if len(a) > 1 else (k.get("payload") or {})
+            seen.append(payload.get("max_tokens"))
+            return _response(None, "length", payload.get("max_tokens"))
+
+        with mock.patch.object(llm_client, "_post_json", side_effect=fake_post), \
+             mock.patch.object(llm_client, "resolve_api_key", return_value="k"):
+            with self.assertRaises(llm_client.LLMError):
+                llm_client._chat_one("m1", _model(), "u", "s", 4096, 0.3, 6, None, False)
+
+        self.assertLessEqual(max(seen), llm_client._MAX_ESCALATED_TOKENS,
+                             f"预算超过上限：{seen}")
 
 
 class TestOtherProtocolsAlsoGuarded(unittest.TestCase):

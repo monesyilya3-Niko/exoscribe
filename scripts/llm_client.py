@@ -768,6 +768,23 @@ def _is_retryable_error(exc: Exception) -> bool:
     return not any(marker in msg for marker in _NON_RETRYABLE_MARKERS)
 
 
+#: 空正文里「预算被烧光」的标记（见 _reject_empty_text 的 hint）。
+#: 只有带这个标记的空正文才值得加大预算重发——其余空正文（模型说空话、
+#: 网关抽风）加额度也没用，只会再烧一次。
+_BUDGET_EXHAUSTED_MARKER = "max_tokens 用尽"
+
+#: 空正文时预算最多上调到多少。推理模型的思考长度不可控，
+#: 8192 实测不够；给到 32K 后仍失败就该换模型而不是继续烧钱。
+_MAX_ESCALATED_TOKENS = 32768
+
+
+def _is_budget_exhausted_error(exc: Exception) -> bool:
+    """是否为「推理把 max_tokens 烧光、正文为空」——只有这类值得加大预算重试。"""
+    if not isinstance(exc, LLMError):
+        return False
+    return _BUDGET_EXHAUSTED_MARKER in str(exc)
+
+
 def _chat_one(mid: str, model: dict, user: str, system: str,
               max_tokens: int, temperature: float, retries: int,
               json_mode: bool | None, skip_unretryable: bool) -> dict:
@@ -820,6 +837,22 @@ def _chat_one(mid: str, model: dict, user: str, system: str,
             return result
         except LLMError as e:
             last_err = e
+            # 空正文（_EMPTY_TEXT_MARK）是唯一值得「原地升级预算再试」的错误：
+            # 输入没变、只是推理把预算烧光了，加大 max_tokens 往往一次就成。
+            # 2026-11-27 实测：写作链路按字数算出 8192，两个推理模型仍然
+            # completion_tokens=8192 / textlen=0，整个写作任务直接失败。
+            if _is_budget_exhausted_error(e) and attempt < retries:
+                escalated = min(max_tokens * 2, _MAX_ESCALATED_TOKENS)
+                if escalated > max_tokens:
+                    # 模型窗口允许多少给多少（不要超过窗口，否则网关返回空文本）
+                    if isinstance(window, int) and window > 0:
+                        room = window - estimate_tokens(system) - estimate_tokens(user) \
+                            - _RESPONSE_HEADROOM_TOKENS
+                        if room > 0:
+                            escalated = min(escalated, room)
+                    if escalated > max_tokens:
+                        max_tokens = escalated
+                        continue  # 不睡，直接重试（预算已变，值得再发一次）
             # 不可重试的错误（401/403/余额不足/超预算/空正文）无论走哪条路径
             # 都不该重试：同样的输入再发一次，结果不会变，只会再烧一次预算。
             #
