@@ -1559,7 +1559,19 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
         const blob = new Blob([res.content || ''], { type: 'text/plain;charset=utf-8' })
         triggerDownload(blob, res.filename)
       }
-      setToast(`全书已成功导出为 ${res.filename}（共 ${res.chapters} 章，${res.words.toLocaleString()} 字）`)
+      // 2026-11-27：必须把 author_missing 透出到提示里。此前不论作者信息是否填写
+      // 都只报「全书已成功导出」——而 Shunn 投稿稿此时带着占位符
+      // （Author Name / author@example.com），用户可能直接投出去被退稿。
+      // 工坊流水线那条导出（WritingExtras）一直有该提示，主界面这条漏了。
+      if (res.authorMissing) {
+        setToast(
+          t('studio_export_shunn_no_author',
+            '已导出 {filename}（{chapters} 章）。注意：作者名与联系方式仍是占位符（Author Name / author@example.com），投稿前请先在「企划定位」填写。',
+            { filename: res.filename, chapters: res.chapters }),
+        )
+      } else {
+        setToast(`全书已成功导出为 ${res.filename}（共 ${res.chapters} 章，${res.words.toLocaleString()} 字）`)
+      }
       setOpenExportDialog(false)
     } catch (e) {
       setError(`导出失败: ${friendlyError(e)}`)

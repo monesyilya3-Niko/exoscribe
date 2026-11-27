@@ -851,6 +851,10 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '复制失败',
     'en-US': 'Copy failed',
   },
+  studio_export_shunn_no_author: {
+    'zh-CN': '已导出 {filename}（{chapters} 章）。注意：作者名与联系方式仍是占位符（Author Name / author@example.com），投稿前请先在「企划定位」填写。',
+    'en-US': 'Exported {filename} ({chapters} chapters). Note: author name and contact are still placeholders (Author Name / author@example.com) — fill them in Project Meta before submitting.',
+  },
   style_library_load_failed: {
     'zh-CN': '风格库加载失败：',
     'en-US': 'Failed to load style library: ',

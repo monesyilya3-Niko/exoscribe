@@ -364,6 +364,34 @@ describe('WritingWorkbench - 沉浸式创作室与多空间闭环', () => {
     })
   })
 
+  it('导出 Shunn 且作者信息未填时，必须提示占位符而不是只报成功', async () => {
+    // 2026-11-27：此前主界面这条导出无论作者填没填都只说「全书已成功导出」，
+    // 而 Shunn 投稿稿里此时是 Author Name / author@example.com —— 用户可能
+    // 直接投出去被退稿。工坊流水线那条导出一直有该提示，主界面漏了。
+    window.URL.createObjectURL = vi.fn().mockReturnValue('blob:test')
+    window.URL.revokeObjectURL = vi.fn()
+    mockExport.mockResolvedValueOnce({
+      filename: '万界仙途-投稿稿.txt',
+      format: 'shunn',
+      chapters: 2,
+      words: 1234,
+      content: 'Author Name\nauthor@example.com\n',
+      skipped: [],
+      authorMissing: true,
+    })
+
+    render(<WritingWorkbench />)
+    await waitFor(() => expect(screen.getByText('全书导出')).toBeInTheDocument())
+    fireEvent.click(screen.getByText('全书导出'))
+    await waitFor(() => expect(screen.getByText('立即下载')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByText('立即下载'))
+    await waitFor(() => {
+      expect(screen.getByText(/作者名与联系方式仍是占位符/)).toBeInTheDocument()
+      expect(screen.queryByText(/全书已成功导出为/)).toBeNull()
+    })
+  })
+
   it('下一章轮转：自动递增章号并重置章节状态', async () => {
     render(<WritingWorkbench />)
     await waitFor(() => expect(screen.getByText('下一章')).toBeInTheDocument())
