@@ -33,6 +33,9 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from gui import config, db  # noqa: E402
+from gui.logging_setup import get_logger  # noqa: E402
+
+_log = get_logger("migrate")
 
 # 书卡后缀（book_id 推断用，优先级从长到短，含 distilled）。
 _BOOK_CARD_SUFFIXES = (
@@ -389,7 +392,9 @@ def _resync_json_from_db() -> int:
             task = state_store.load_task(book_id)   # 权威源重建
             state_store._save_state_json(task)      # 写回 JSON 副本
             rebuilt += 1
-        except Exception:  # noqa: BLE001 — 单条失败不阻断其余
+        except Exception as exc:  # noqa: BLE001 — 单条失败不阻断其余
+            # 静默跳过会让「重建数量比预期少」无从解释，留痕便于对账
+            _log.warning("重建状态副本失败，已跳过 book_id=%s: %s", book_id, exc)
             continue
     return rebuilt
 

@@ -248,8 +248,8 @@ def list_projects() -> list[dict[str, Any]]:
         ).fetchall()
         for r in rows:
             meta_map[r["project"]] = dict(r)
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001 - 元数据缺失不阻断列出项目，但必须留痕
+        _log.warning("读取写作项目元数据失败（平台/题材将显示为空）: %s", exc)
 
     for p in projects:
         m = meta_map.get(p["id"])
@@ -991,8 +991,8 @@ def import_chapter(project: str, chapter_no: int, content: str,
         try:
             writing_extra.record_words(project, new_words - (old_words or 0),
                                        chapters=1 if is_new else 0)
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001 - 统计失败不阻断落盘，但必须能查
+            _log.warning("码字统计写入失败（每日字数/速率将少记本次）: %s", exc)
 
     result: dict[str, Any] = {
         "chapter_path": migrate.rel_path(chapter_path),
@@ -1147,8 +1147,8 @@ def _run_generate(task_id: str, voice_data: dict, system: str, req: dict) -> Non
                         writing_extra.count_words(final_content) - (old_words or 0),
                         chapters=1 if is_new else 0,
                     )
-                except Exception:
-                    pass
+                except Exception as exc:  # noqa: BLE001 - 统计失败不得卡住已完成任务
+                    _log.warning("码字统计写入失败（AI 生成章节未计入每日字数）: %s", exc)
                 chapter_rel = migrate.rel_path(chapter_path)
                 _WRITING_TASKS[task_id]["status"] = "done"
                 _WRITING_TASKS[task_id]["chapter_path"] = chapter_rel

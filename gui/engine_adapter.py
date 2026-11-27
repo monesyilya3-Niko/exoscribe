@@ -18,6 +18,9 @@ from pathlib import Path
 from typing import Any
 
 from gui import config
+from gui.logging_setup import get_logger
+
+_log = get_logger("engine_adapter")
 
 # ---------------------------------------------------------------------------
 # sys.path 注入（启动时执行一次）
@@ -1053,11 +1056,15 @@ def is_known_genre(genre: str) -> bool:
 
 
 def invalidate_genre_cache() -> None:
-    """写删资产后清空 genre_registry 元数据缓存。"""
+    """写删资产后清空 genre_registry 元数据缓存。
+
+    best-effort：缓存清不掉不该阻断写盘，但**必须留痕**——
+    否则题材元数据会一直用旧值，而日志里一条线索都没有。
+    """
     try:
         _get_genre_registry().invalidate_meta_cache()
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001 - 有意不阻断，但不再静默
+        _log.warning("清空题材元数据缓存失败（题材元数据可能滞后）: %s", exc)
 
 
 # ---------------------------------------------------------------------------

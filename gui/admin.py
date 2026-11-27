@@ -794,7 +794,11 @@ def _delete_book_locked(book_id: str, username: str, ip: str) -> dict[str, Any]:
                     try:
                         cur = conn.execute(f"DELETE FROM {table} WHERE book_id = ?", (book_id,))
                         db_removed += cur.rowcount or 0
-                    except Exception:  # noqa: BLE001 - 表结构差异时跳过
+                    except Exception as exc:  # noqa: BLE001 - 表结构差异时跳过
+                        # 2026-11-27：跳过可以，但必须留痕——否则删书后残留的
+                        # essence_* 孤儿行没人知道是怎么来的（排查过一轮才发现）。
+                        _log.warning("删除 %s 中 book_id=%s 失败（可能残留孤儿行）: %s",
+                                     table, book_id, exc)
                         continue
             removed.append(f"sqlite:{db_removed}行")
         else:
@@ -863,8 +867,9 @@ def _delete_book_locked(book_id: str, username: str, ip: str) -> dict[str, Any]:
     try:
         from gui import asset_index
         asset_index.index.invalidate()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        # 索引失效不是致命错，但不留痕会让人误以为资产已刷新
+        _log.warning("删书后索引失效失败（资产列表可能仍显示旧数据）: %s", exc)
 
     status = "ok" if not warnings else "partial"
     detail = f"{book_id}（{removed}）"

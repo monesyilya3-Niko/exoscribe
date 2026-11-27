@@ -1056,7 +1056,10 @@ def recover_stale_tasks() -> int:
             continue
         try:
             state = state_store.load_state(book_id)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            # 2026-11-27：单本状态读不出来就跳过，但静默会让「书单里少了一本」
+            # 看起来像数据丢了。留一条告警可定位。
+            _log.warning("读取书籍状态失败，已跳过 book_id=%s: %s", book_id, exc)
             continue
         if not state:
             continue
