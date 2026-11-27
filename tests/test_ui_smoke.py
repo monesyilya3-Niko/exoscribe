@@ -98,12 +98,19 @@ class TestUiSmokeCoverage(unittest.TestCase):
         self.assertEqual(len(keys), len(set(keys)), "WORKBENCHES 存在重复 key")
 
     def test_cli_entry_is_sane(self):
+        import contextlib
+        import io as _io
+
         import ui_smoke
 
-        # --help 必须可用（0）
-        with self.assertRaises(SystemExit) as ctx:
-            ui_smoke.main(["--help"])
+        # --help 必须可用（0）。argparse 会把 usage 打到 stdout，
+        # 不接住就会污染全量测试输出（pre-commit 日志里能看到）。
+        buf = _io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            with self.assertRaises(SystemExit) as ctx:
+                ui_smoke.main(["--help"])
         self.assertEqual(ctx.exception.code, 0)
+        self.assertIn("--isolated", buf.getvalue(), "帮助里应列出 --isolated")
 
     def test_lives_outside_runtime_dirs(self):
         """铁律三：带第三方依赖的脚本不得落在 scripts/ 或 gui/。"""
