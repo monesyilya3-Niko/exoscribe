@@ -354,6 +354,27 @@ A11Y_JS = """
 """
 
 
+#: 切工作台的性能守卫：超过预算判失败，超过预警值只提示。
+#: 实测基线（真实数据）：150–370ms；空库：150–250ms。留足余量避免抖动误报。
+SWITCH_BUDGET_MS = 3_000
+SWITCH_WARN_MS = 1_200
+
+
+def _wait_anchor(page: Any, anchor: str, budget_ms: int = SWITCH_BUDGET_MS) -> int | None:
+    """轮询等待锚点出现，返回耗时（ms）；超预算返回 None。"""
+    import time as _time
+
+    deadline = _time.perf_counter() + budget_ms / 1000
+    while _time.perf_counter() < deadline:
+        try:
+            if anchor in page.inner_text("body"):
+                return int((budget_ms / 1000 - (deadline - _time.perf_counter())) * 1000)
+        except Exception:  # noqa: BLE001 - 页面切换瞬间可能取不到，重试即可
+            pass
+        page.wait_for_timeout(50)
+    return None
+
+
 def _port_free(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -622,7 +643,17 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
                     if nav.count() == 0:
                         nav = page.get_by_text(wb["label"], exact=True).first
                     nav.click(timeout=8_000)
-                    page.wait_for_timeout(1_200)
+                    # 性能守卫：切工作台的目标是「锚点出现」，不是固定睡 1.2s。
+                    # 用轮询测量真实耗时，超阈值判失败——防止将来引入
+                    # 重复请求 / O(n²) 渲染却没人发现（实测基线 150–370ms）。
+                    switch_ms = _wait_anchor(page, wb["anchor"], budget_ms=SWITCH_BUDGET_MS)
+                    row["switch_ms"] = switch_ms
+                    if switch_ms is None:
+                        row["ok"] = False
+                        row["issues"].append(
+                            f"切换超时：{SWITCH_BUDGET_MS}ms 内锚点未出现（性能退化？）")
+                    elif switch_ms > SWITCH_WARN_MS:
+                        row["issues"].append(f"切换偏慢：{switch_ms}ms（基线 150–370ms）")
 
                     body_text = page.inner_text("body")
                     if wb["anchor"] not in body_text:
