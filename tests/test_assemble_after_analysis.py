@@ -318,6 +318,59 @@ class TestAssembleAfterAnalysis(unittest.TestCase):
             self.book_id, "urban", self._chapters(3), self._state())
         self.assertNotIn(f"{self.book_id}-voice-card.json", written)
 
+    def test_craft_card_keeps_craft_analysis_from_all_batches(self):
+        """craft-card 的 craft_analysis 不能被合并流程吃掉（2026-11-27 真机回归）。
+
+        实测：pass5 每批产出 25–58KB 的十维笔法分析，但组装出的 craft-card
+        里 ``craft_analysis`` 是 ``{}``——用户付了 token 只拿到一段摘要，
+        连带「万字笔法分析报告」也生成不出来（铁律二字数门槛直接判失败）。
+
+        根因是 ``_merge`` 把「值全是 dict」的键一律折成 ``[{name: 键, ...}]``，
+        而 craft_analysis 的键是**维度名**不是条目名；折成 list 后
+        ``assemble_craft_card`` 的 ``isinstance(raw_ca, dict)`` 分支不成立，
+        整块归零。
+
+        这条用例走的是真实链路：批级文件 → _merge → assemble_craft_card → 落盘。
+        """
+        def pass5_batch(dim: str, tech: dict) -> dict:
+            return {"craft_analysis": {dim: {"techniques": [tech]}},
+                    "craft_summary": {"top_3_strengths": [tech["name"]]}}
+
+        t1 = {"name": "废铁形态的宝物伏笔", "skeleton": "日常物件→残缺外观→触发→只改一个属性",
+              "effect": "降低捡宝的巧合感", "description": "先让断剑锈蚀出现",
+              "anti_pattern": "不会一出现就完整华美"}
+        t2 = {"name": "限知视角的信息滞后", "skeleton": "读者与主角同步不解",
+              "effect": "把爽感转成追问", "description": "主角只看懂一半",
+              "anti_pattern": "不写全知旁白"}
+        t3 = {"name": "同一维度的第二条技法", "skeleton": "回声伏笔",
+              "effect": "跨批补齐", "description": "第三章回声",
+              "anti_pattern": "不重复"}
+        self._write_batch(1, 0, "pass5_craft", pass5_batch("foreshadowing", t1))
+        self._write_batch(2, 0, "pass5_craft", pass5_batch("pov_control", t2))
+        # 同一维度跨批出现：必须拼接而不是覆盖
+        self._write_batch(3, 0, "pass5_craft", pass5_batch("foreshadowing", t3))
+
+        written = self.services._assemble_after_analysis(
+            self.book_id, "urban", self._chapters(3), self._state())
+
+        self.assertIn(f"{self.book_id}-craft-card.json", written,
+                      "craft-card 没落盘")
+        card = json.loads(
+            (self.config.ASSETS_ROOT / f"{self.book_id}-craft-card.json")
+            .read_text(encoding="utf-8-sig"))
+        analysis = card.get("craft_analysis") or {}
+        self.assertIsInstance(analysis, dict, "craft_analysis 必须是字典，被折成列表了")
+        self.assertEqual(sorted(analysis), ["foreshadowing", "pov_control"],
+                         f"维度应来自全部批次，实际 {sorted(analysis)}")
+        names = [t.get("name") for t in analysis["foreshadowing"]["techniques"]]
+        self.assertEqual(names, ["废铁形态的宝物伏笔", "同一维度的第二条技法"],
+                         "同维度跨批的技法必须拼接")
+        self.assertEqual(
+            [t.get("name") for t in analysis["pov_control"]["techniques"]],
+            ["限知视角的信息滞后"])
+        # summary 也要在（它走的是普通 dict 合并分支）
+        self.assertTrue(card.get("craft_summary"))
+
 
 if __name__ == "__main__":
     unittest.main()
