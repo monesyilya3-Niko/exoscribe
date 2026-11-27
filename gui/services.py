@@ -2332,6 +2332,13 @@ def _assemble_after_analysis(book_id: str, genre: str,
         if pass2 or pass3:
             voices = engine_adapter.normalize_pass2(pass2)
             narration, dialogue, emotion, imagery, banned = engine_adapter.normalize_pass3(pass3)
+            # 2026-11-27：与 CLI（scripts/assemble.py main）对齐——对白占比取**实测指标**，
+            # 不信 LLM 输出。GUI 路径此前漏了这行，导致 voice-card 里 dialogue_ratio 恒为 0：
+            #   · 拆书报告「对白占比」永远不渲染（section_style 要求 ratio > 0）
+            #   · 写作注入拿不到真实对白占比
+            # 这正是 2026-10-29 在 CLI 修过的同一处「数据断流」，只是 GUI 这条路没跟上。
+            if isinstance(dialogue, dict):
+                dialogue["dialogue_ratio"] = metrics.get("dialogue_ratio", 0)
             card = engine_adapter.assemble_asset_voice_card(
                 title, genre, manifest, metrics, voices,
                 narration, dialogue, emotion, imagery, banned)

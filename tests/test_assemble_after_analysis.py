@@ -372,5 +372,49 @@ class TestAssembleAfterAnalysis(unittest.TestCase):
         self.assertTrue(card.get("craft_summary"))
 
 
+    def test_voice_card_carries_measured_dialogue_ratio(self):
+        """voice-card 的 dialogue_ratio 必须取实测指标（2026-11-27）。
+
+        CLI（scripts/assemble.py main）一直有这行回填，GUI 路径漏了：
+        实测 voice-card 里 dialogue_ratio 恒为 0，于是
+          · 拆书报告「对白占比」永远不渲染（section_style 要求 ratio > 0）
+          · 写作注入拿不到真实对白占比
+        与 2026-10-29 在 CLI 修过的「数据断流」是同一处，GUI 这条没跟上。
+        """
+        # 重新登记本书，带上实测对白占比
+        src = Path(self._tmp) / "source.txt"
+        with self.services._books_lock:
+            self.services._books_put_locked(self.book_id, {
+                "title": "测试书",
+                "source_path": str(src),
+                "chapters": [("第1章", "正文")],
+                "metrics": {
+                    "total_chars": 60000,
+                    "sentence_count": 2400,
+                    "avg_sentence_len": 18.5,
+                    "short_ratio": 0.34,
+                    "long_ratio": 0.12,
+                    "paragraph_count": 520,
+                    "dialogue_ratio": 0.1532,
+                },
+            })
+        self._write_batch(1, 0, "pass2_character", {
+            "characters": [{"name": "林昭", "role": "主角"}]})
+        self._write_batch(1, 0, "pass3_style", self._rich_pass3())
+
+        written = self.services._assemble_after_analysis(
+            self.book_id, "urban", self._chapters(3), self._state())
+
+        self.assertIn(f"{self.book_id}-voice-card.json", written)
+        card = json.loads(
+            (self.config.ASSETS_ROOT / f"{self.book_id}-voice-card.json")
+            .read_text(encoding="utf-8-sig"))
+        ratio = (card.get("dialogue") or {}).get("dialogue_ratio")
+        self.assertAlmostEqual(
+            float(ratio or 0), 0.1532, places=4,
+            msg="GUI 组装没把实测 dialogue_ratio 写进 voice-card——"
+                "报告里「对白占比」会永远缺失、写作注入也拿不到真实值")
+
+
 if __name__ == "__main__":
     unittest.main()
