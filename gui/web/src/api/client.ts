@@ -968,6 +968,7 @@ export const advancedApi = {
   distillStatus: (genre: string) => get<Record<string, unknown>>(`/advanced/distill/${encodeURIComponent(genre)}`),
   distillRun: (genre: string) => post<Record<string, unknown>>(`/advanced/distill/${encodeURIComponent(genre)}`),
   batchStatus: () => get<Record<string, unknown>>('/advanced/batch-status'),
+  aggregate: (genre: string) => get<Record<string, unknown>>(`/advanced/aggregate/${encodeURIComponent(genre)}`),
 }
 
 // 模型管理

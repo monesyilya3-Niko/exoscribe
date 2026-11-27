@@ -615,6 +615,42 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '【避雷指南】',
     'en-US': '[Avoidance Guide]',
   },
+  platform_copy_failed: {
+    'zh-CN': '复制失败：当前环境不支持剪贴板，请手动选择文本复制。',
+    'en-US': 'Copy failed: clipboard not available in this context. Please select the text manually.',
+  },
+  system_settings_go_edit: {
+    'zh-CN': '去设置页修改',
+    'en-US': 'Edit in Settings',
+  },
+  system_settings_go_hint: {
+    'zh-CN': '阈值与写作偏好请在“设置”中修改，此处仅展示。',
+    'en-US': 'Thresholds & writing preferences are edited in Settings; this page is read-only.',
+  },
+  analysis_import_batch_hint: {
+    'zh-CN': '支持批量：一次拖入多个 .txt/.md 自动队列导入',
+    'en-US': 'Batch supported: drop multiple .txt/.md files for queued import',
+  },
+  analysis_import_batch_progress: {
+    'zh-CN': '批量 {done}/{total}：{name}',
+    'en-US': 'Batch {done}/{total}: {name}',
+  },
+  analysis_import_batch_all_failed: {
+    'zh-CN': '批量导入全部失败，请检查文件格式',
+    'en-US': 'All batch imports failed. Check file formats.',
+  },
+  analysis_import_batch_partial: {
+    'zh-CN': '批量导入完成：成功 {ok} / 失败 {fail}',
+    'en-US': 'Batch import done: {ok} succeeded / {fail} failed',
+  },
+  deslop_polish_no_match: {
+    'zh-CN': '规则示例未命中任何可替换句式，建议用 AI 写作台进行精修。',
+    'en-US': 'No pattern matched for the rule demo. Use the AI writing studio for polishing.',
+  },
+  deslop_btn_compare_tip: {
+    'zh-CN': '仅 21 条固定规则示例，非 AI 改写；诊断未命中时不会产生改动',
+    'en-US': '21 fixed rule examples only, not AI rewriting. No change if no diagnostics match.',
+  },
 
   // 去 AI 味全维度诊断与润色 (DeslopPanel)
   deslop_title: {
@@ -3813,6 +3849,50 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
   advanced_tab_platform: {
     'zh-CN': '平台适配',
     'en-US': 'Platform Adaptation',
+  },
+  advanced_tab_aggregate: {
+    'zh-CN': '题材聚合',
+    'en-US': 'Aggregation',
+  },
+  aggregate_title: {
+    'zh-CN': '题材聚合 · 题材包预览',
+    'en-US': 'Genre Aggregation · Pack Preview',
+  },
+  aggregate_desc: {
+    'zh-CN': '≥3 本同题材作品即可聚合成 genre-pack 题材包：统计共性阈值与特征频次，生成写作注入提示词。',
+    'en-US': '≥3 books of the same genre can be aggregated into a genre-pack: common thresholds & feature rates with a writing prompt.',
+  },
+  aggregate_genre_label: {
+    'zh-CN': '聚合题材',
+    'en-US': 'Aggregate Genre',
+  },
+  aggregate_btn: {
+    'zh-CN': '生成聚合预览',
+    'en-US': 'Generate Preview',
+  },
+  aggregate_success: {
+    'zh-CN': '聚合预览已生成',
+    'en-US': 'Aggregation Preview Ready',
+  },
+  aggregate_books_unit: {
+    'zh-CN': '本书',
+    'en-US': ' books',
+  },
+  aggregate_thresholds: {
+    'zh-CN': '共性阈值',
+    'en-US': 'Common Thresholds',
+  },
+  aggregate_features: {
+    'zh-CN': '特征频次',
+    'en-US': 'Feature Rates',
+  },
+  aggregate_prompt: {
+    'zh-CN': '写入提示词',
+    'en-US': 'Writing Prompt',
+  },
+  aggregate_target: {
+    'zh-CN': '目标路径',
+    'en-US': 'Target Path',
   },
   distill_title: {
     'zh-CN': '题材蒸馏',

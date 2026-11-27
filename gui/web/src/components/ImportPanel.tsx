@@ -22,13 +22,12 @@ export default function ImportPanel({ compact }: Props) {
   const [dragging, setDragging] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; current: string } | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
   const doUpload = useCallback(
     async (file: File) => {
       const lower = file.name.toLowerCase()
-      // 2026-11-03：后端 text_access.TEXT_SUFFIXES 一直支持 .txt 与 .md，
-      // 前端却把 .md 当成不支持拦掉，并给用户「请另存为 .txt」的错误指引。
       if (!lower.endsWith('.txt') && !lower.endsWith('.md')) {
         const ext = lower.includes('.') ? lower.slice(lower.lastIndexOf('.')) : ''
         const knownHints: Record<string, string> = {
@@ -58,15 +57,51 @@ export default function ImportPanel({ compact }: Props) {
     [uploadBook, t],
   )
 
+  const doBatchUpload = useCallback(
+    async (files: FileList | File[]) => {
+      const list = Array.from(files)
+      if (list.length === 0) return
+      if (list.length === 1) {
+        await doUpload(list[0]!)
+        return
+      }
+      setLoading(true)
+      setError(null)
+      let ok = 0
+      let fail = 0
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i]!
+        setBatchProgress({ done: i, total: list.length, current: f.name })
+        const lower = f.name.toLowerCase()
+        if (!lower.endsWith('.txt') && !lower.endsWith('.md')) {
+          fail++
+          continue
+        }
+        try {
+          await uploadBook(f)
+          ok++
+        } catch {
+          fail++
+        }
+      }
+      setBatchProgress(null)
+      setLoading(false)
+      if (fail > 0 && ok === 0) setError(t('analysis_import_batch_all_failed', '批量导入全部失败，请检查文件格式'))
+      else if (fail > 0) setError(t('analysis_import_batch_partial', '批量导入完成：成功 {ok} / 失败 {fail}', { ok: String(ok), fail: String(fail) }))
+    },
+    [doUpload, uploadBook, t],
+  )
+
   const onDrop = useCallback(
     (e: React.DragEvent) => {
       e.preventDefault()
       setDragging(false)
-      const file = e.dataTransfer.files?.[0]
-      if (!file) return
-      void doUpload(file)
+      const files = e.dataTransfer.files
+      if (!files || files.length === 0) return
+      if (files.length === 1) void doUpload(files[0]!)
+      else void doBatchUpload(files)
     },
-    [doUpload],
+    [doUpload, doBatchUpload],
   )
 
   const onPick = useCallback(() => {
@@ -75,11 +110,14 @@ export default function ImportPanel({ compact }: Props) {
 
   const onFileChosen = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0]
-      if (file) void doUpload(file)
+      const files = e.target.files
+      if (files && files.length > 0) {
+        if (files.length === 1) void doUpload(files[0]!)
+        else void doBatchUpload(files)
+      }
       e.target.value = ''
     },
-    [doUpload],
+    [doUpload, doBatchUpload],
   )
 
   return (
@@ -88,6 +126,7 @@ export default function ImportPanel({ compact }: Props) {
         ref={fileInput}
         type="file"
         accept=".txt,.md"
+        multiple
         style={{ display: 'none' }}
         onChange={onFileChosen}
       />
@@ -110,7 +149,14 @@ export default function ImportPanel({ compact }: Props) {
         onClick={onPick}
       >
         {loading ? (
-          <CircularProgress size={24} />
+          <>
+            <CircularProgress size={24} />
+            {batchProgress && (
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                {t('analysis_import_batch_progress', '批量 {done}/{total}：{name}', { done: String(batchProgress.done + 1), total: String(batchProgress.total), name: batchProgress.current })}
+              </Typography>
+            )}
+          </>
         ) : (
           <>
             <Typography variant="body1" sx={{ fontWeight: 600 }}>
@@ -118,6 +164,9 @@ export default function ImportPanel({ compact }: Props) {
             </Typography>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
               {t('analysis_import_drag_hint')}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.2 }}>
+              {t('analysis_import_batch_hint', '支持批量：一次拖入多个 .txt/.md 自动队列导入')}
             </Typography>
           </>
         )}

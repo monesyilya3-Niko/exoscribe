@@ -9,6 +9,7 @@ vi.mock('../api/client', () => ({
     distillStatus: vi.fn(),
     distillRun: vi.fn(),
     batchStatus: vi.fn(),
+    aggregate: vi.fn(),
   },
   assetApi: {
     list: vi.fn(),
@@ -78,8 +79,9 @@ describe('AdvancedWorkbench 高级功能工坊双语支持', () => {
       </I18nProvider>
     )
 
-    // 四大 Tab 标签
+    // 五大 Tab 标签（含新增聚合）
     expect(screen.getByRole('tab', { name: '蒸馏' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '题材聚合' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '批量状态' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '资产编辑' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '平台适配' })).toBeInTheDocument()
@@ -116,8 +118,9 @@ describe('AdvancedWorkbench 高级功能工坊双语支持', () => {
       </I18nProvider>
     )
 
-    // 英文四大 Tab
+    // 英文五大 Tab（含聚合）
     expect(screen.getByRole('tab', { name: 'Distillation' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Aggregation' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Batch Status' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Asset Editor' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Platform Adaptation' })).toBeInTheDocument()

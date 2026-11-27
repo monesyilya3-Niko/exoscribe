@@ -15,6 +15,7 @@ import { systemApi } from '../api/client'
 import ModelManager from './ModelManager'
 import { friendlyError } from '../api/client'
 import { useI18n } from '../state/I18nContext'
+import { useApp } from '../state/AppContext'
 
 export function requestSystemTab(tabIndex: number): void {
   try {
@@ -274,8 +275,12 @@ function CompliancePanel() {
 // 设置
 // ---------------------------------------------------------------------------
 
+function tryUseApp(): { setWorkbench?: (k: unknown) => void } {
+  try { return useApp() as unknown as { setWorkbench: (k: unknown) => void } } catch { return {} }
+}
 function SettingsPanel() {
   const { t } = useI18n()
+  const { setWorkbench } = tryUseApp()
   const [settings, setSettings] = useState<Record<string, unknown> | null>(null)
   const [error, setError] = useState('')
 
@@ -321,6 +326,14 @@ function SettingsPanel() {
       <Alert severity="info" sx={{ mt: 2 }}>
         {t('system_settings_notice')}
       </Alert>
+      <Box sx={{ mt: 2, display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+        <Button variant="contained" size="small" onClick={() => setWorkbench?.('settings' as never)} data-testid="go-settings-btn">
+          {t('system_settings_go_edit', '去设置页修改')}
+        </Button>
+        <Typography variant="caption" color="text.secondary">
+          {t('system_settings_go_hint', '阈值与写作偏好请在“设置”中修改，此处仅展示。')}
+        </Typography>
+      </Box>
     </Box>
   )
 }

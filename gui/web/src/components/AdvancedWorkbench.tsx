@@ -59,6 +59,7 @@ export default function AdvancedWorkbench() {
           sx={{ flex: 1, minWidth: 0, px: 2 }}
         >
           <Tab label={t('advanced_tab_distill')} />
+          <Tab label={t('advanced_tab_aggregate', '题材聚合')} />
           <Tab label={t('advanced_tab_batch')} />
           <Tab label={t('advanced_tab_edit')} />
           <Tab label={t('advanced_tab_platform')} />
@@ -70,9 +71,10 @@ export default function AdvancedWorkbench() {
             旧实现用 `tab===N && <Panel/>`，切一次页签就卸载编辑器，
             未保存的 JSON 修改静默丢失（用户看不出发生过什么）。 */}
         <Box sx={{ display: tab === 0 ? 'block' : 'none' }}><DistillPanel /></Box>
-        <Box sx={{ display: tab === 1 ? 'block' : 'none' }}><BatchStatusPanel active={tab === 1} /></Box>
-        <Box sx={{ display: tab === 2 ? 'block' : 'none' }}><AssetEditPanel /></Box>
-        <Box sx={{ display: tab === 3 ? 'block' : 'none' }}><PlatformPanel /></Box>
+        <Box sx={{ display: tab === 1 ? 'block' : 'none' }}><AggregatePanel /></Box>
+        <Box sx={{ display: tab === 2 ? 'block' : 'none' }}><BatchStatusPanel active={tab === 2} /></Box>
+        <Box sx={{ display: tab === 3 ? 'block' : 'none' }}><AssetEditPanel /></Box>
+        <Box sx={{ display: tab === 4 ? 'block' : 'none' }}><PlatformPanel /></Box>
       </Box>
     </Box>
   )
@@ -218,6 +220,94 @@ function DistillPanel() {
                 {JSON.stringify(result, null, 2)}
               </Box>
             )}
+          </Paper>
+        )
+      )}
+    </Box>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// 聚合面板 — 补齐后端已有但前端缺失的聚合入口（P0）
+// ---------------------------------------------------------------------------
+
+function AggregatePanel() {
+  const { t } = useI18n()
+  const [genre, setGenre] = useState('campus-redemption')
+  const [genres, setGenres] = useState<string[]>([])
+  const [result, setResult] = useState<Record<string, unknown> | null>(null)
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => { void safeFetchGenres().then(setGenres) }, [])
+
+  const doAggregate = async () => {
+    if (loading) return
+    setLoading(true)
+    setResult(null)
+    try {
+      const data = await advancedApi.aggregate(genre)
+      setResult(data as Record<string, unknown>)
+    } catch (e) {
+      setResult({ error: friendlyError(e) })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const books = (result?.books as string[]) ?? []
+  const thresholds = (result?.thresholds as Record<string, unknown>) ?? {}
+  const featureRates = (result?.featureRates as Record<string, unknown> ?? result?.feature_rates as Record<string, unknown>) ?? {}
+
+  return (
+    <Box>
+      <Typography variant="h6" gutterBottom>{t('aggregate_title', '题材聚合 · 题材包预览')}</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        {t('aggregate_desc', '≥3 本同题材作品即可聚合成 genre-pack 题材包：统计共性阈值与特征频次，生成写作注入提示词。')}
+      </Typography>
+      <Box sx={{ display: 'flex', gap: 2, mb: 2, flexWrap: 'wrap' }}>
+        {genres.length > 0 ? (
+          <TextField select label={t('aggregate_genre_label', '聚合题材')} value={genre} onChange={(e) => setGenre(e.target.value)} sx={{ minWidth: 220 }} size="small">
+            {genres.map((g) => <MenuItem key={g} value={g}>{g}</MenuItem>)}
+            {genre && !genres.includes(genre) && <MenuItem value={genre}>{genre}</MenuItem>}
+          </TextField>
+        ) : (
+          <TextField label={t('aggregate_genre_label', '聚合题材')} value={genre} onChange={(e) => setGenre(e.target.value)} sx={{ minWidth: 220 }} size="small" />
+        )}
+        <Button variant="contained" onClick={doAggregate} disabled={loading || !genre.trim()}>
+          {loading ? <CircularProgress size={20} /> : t('aggregate_btn', '生成聚合预览')}
+        </Button>
+      </Box>
+      {result && (
+        result.error ? (
+          <Alert severity="error" sx={{ mb: 2 }}>{String(result.error)}</Alert>
+        ) : (
+          <Paper sx={{ p: 2, mb: 2 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
+              {t('aggregate_success', '聚合预览已生成')} — {books.length} {t('aggregate_books_unit', '本书')}
+            </Typography>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mb: 1.5 }}>
+              {books.map((b) => <Chip key={b} label={b} size="small" variant="outlined" />)}
+            </Box>
+            {Object.keys(thresholds).length > 0 && (
+              <>
+                <Typography variant="caption" color="text.secondary">{t('aggregate_thresholds', '共性阈值')}</Typography>
+                <Box component="pre" sx={{ fontSize: 12, p: 1, bgcolor: 'action.hover', borderRadius: 1, overflow: 'auto', mb: 1 }}>{JSON.stringify(thresholds, null, 2)}</Box>
+              </>
+            )}
+            {Object.keys(featureRates).length > 0 && (
+              <>
+                <Typography variant="caption" color="text.secondary">{t('aggregate_features', '特征频次')}</Typography>
+                <Box component="pre" sx={{ fontSize: 12, p: 1, bgcolor: 'action.hover', borderRadius: 1, overflow: 'auto', mb: 1 }}>{JSON.stringify(featureRates, null, 2)}</Box>
+              </>
+            )}
+            {typeof result.prompt === 'string' && result.prompt && (
+              <>
+                <Typography variant="caption" color="text.secondary">{t('aggregate_prompt', '写入提示词')}</Typography>
+                <Box component="pre" sx={{ fontSize: 12, p: 1, bgcolor: 'action.hover', borderRadius: 1, overflow: 'auto', whiteSpace: 'pre-wrap', mb: 1 }}>{String(result.prompt)}</Box>
+              </>
+            )}
+            {typeof result.note === 'string' && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>{String(result.note)}</Typography>}
+            {typeof result.targetPath === 'string' && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{t('aggregate_target', '目标路径')}: {String(result.targetPath)}</Typography>}
           </Paper>
         )
       )}

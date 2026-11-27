@@ -432,28 +432,48 @@ function QcPanel() {
     return () => { sseUnsubRef.current?.() }
   }, [])
 
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const doQc = async () => {
     setRunning(true)
     setError('')
     setTaskState(null)
     sseUnsubRef.current?.()
+    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null }
     try {
       const r = await qualityApi.qc({ target })
       setTaskState(r)
       if ((r.status === 'running' || r.status === 'pending') && r.taskId) {
-        const unsub = subscribeTaskEvents(r.taskId, async () => {
-          try {
-            const s = await qualityApi.taskState(r.taskId)
+        const taskId = r.taskId
+        const finish = (s: typeof r) => {
+          if (s.status === 'done' || s.status === 'error') {
             setTaskState(s)
-            if (s.status === 'done' || s.status === 'error') {
-              setRunning(false)
-              unsub()
-              sseUnsubRef.current = null
-              qualityApi.reports().then((rs) => setReports(Array.isArray(rs) ? rs : [])).catch(() => setReports([]))
-            }
-          } catch { /* ignore */ }
+            setRunning(false)
+            sseUnsubRef.current?.()
+            sseUnsubRef.current = null
+            if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null }
+            qualityApi.reports().then((rs) => setReports(Array.isArray(rs) ? rs : [])).catch(() => setReports([]))
+            return true
+          }
+          setTaskState(s)
+          return false
+        }
+        const unsub = subscribeTaskEvents(taskId, async () => {
+          try {
+            const s = await qualityApi.taskState(taskId)
+            if (finish(s)) unsub()
+          } catch { /* ignore SSE handler */ }
         })
         sseUnsubRef.current = unsub
+        // 兜底轮询：SSE 丢事件（代理/休眠/重启）时轮询保证最终收敛
+        let polls = 0
+        pollRef.current = setInterval(async () => {
+          polls++
+          try {
+            const s = await qualityApi.taskState(taskId)
+            if (finish(s) && pollRef.current) { clearInterval(pollRef.current); pollRef.current = null }
+          } catch { /* ignore */ }
+          if (polls > 120) { if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null } }
+        }, 3000)
       } else {
         setRunning(false)
       }
@@ -462,6 +482,13 @@ function QcPanel() {
       setRunning(false)
     }
   }
+
+  useEffect(() => {
+    return () => {
+      sseUnsubRef.current?.()
+      if (pollRef.current) clearInterval(pollRef.current)
+    }
+  }, [])
 
   // 2026-11-23：qc 引擎对缺少前置资产的维度（无 voice-card / 题材包 / 原文）
   // 会跳过并把该维记 100 分（raw.skipped），旧 UI 直接展示总分，用户看到
