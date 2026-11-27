@@ -679,6 +679,10 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '先在左侧「导入」页签拖入一本 .txt / .md 并开始拆书；已有书目时点左上角列表切换当前书。',
     'en-US': 'Drop a .txt / .md into the Import tab to start; with existing books, switch via the top-left list.',
   },
+  poison_input_aria: {
+    'zh-CN': '待检测的章节正文或剧情草稿',
+    'en-US': 'Chapter text or plot draft to scan',
+  },
   analysis_import_batch_hint: {
     'zh-CN': '支持批量：一次拖入多个 .txt/.md 自动队列导入',
     'en-US': 'Batch supported: drop multiple .txt/.md files for queued import',

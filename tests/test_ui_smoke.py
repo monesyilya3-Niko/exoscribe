@@ -183,5 +183,56 @@ class TestUiSmokeSubtabs(unittest.TestCase):
         self.assertIn("143", residual)
 
 
+class TestUiSmokeFlows(unittest.TestCase):
+    """功能流守卫：渲染对 ≠ 点了有用。
+
+    FLOWS 是唯一能证明「按钮真的干活」的检查。它被删掉或写坏时，
+    冒烟会退回成纯渲染检查，然后照样报「全过」——这里钉死。"""
+
+    def test_flows_target_known_workbenches(self):
+        """FLOWS.workbench 存的是**左导航显示名**（冒烟要按名字点击），
+        必须与 WORKBENCHES 的 label 对得上。"""
+        import ui_smoke
+
+        labels = {wb["label"] for wb in ui_smoke.WORKBENCHES}
+        for flow in ui_smoke.FLOWS:
+            self.assertIn(flow["workbench"], labels,
+                          f"FLOWS 指向不存在的导航项「{flow['workbench']}」")
+
+    def test_flows_have_assertions(self):
+        """每条流必须至少有一个「等待结果」的断言，否则点完就过，等于没验证。"""
+        import ui_smoke
+
+        for flow in ui_smoke.FLOWS:
+            kinds = [s[0] for s in flow["steps"]]
+            self.assertTrue(
+                any(k in ("wait_text", "wait_any") for k in kinds),
+                f"{flow['name']} 没有结果断言（wait_text/wait_any），点完就算过——假的",
+            )
+            self.assertTrue(
+                any(k.startswith("click") or k.startswith("fill") for k in kinds),
+                f"{flow['name']} 没有任何真实交互步骤",
+            )
+
+    def test_flow_coverage_is_not_trivial(self):
+        import ui_smoke
+
+        self.assertGreaterEqual(len(ui_smoke.FLOWS), 5,
+                                "功能流数量骤降，检查是否被误删")
+        covered = {f["workbench"] for f in ui_smoke.FLOWS}
+        self.assertGreaterEqual(len(covered), 4,
+                                "至少 4 个工作台应有功能流覆盖")
+
+    def test_step_kinds_are_supported(self):
+        """步骤类型必须在 runner 里真的实现过，拼错不能被静默吞掉。"""
+        import ui_smoke
+
+        supported = {"fill", "fill_placeholder", "click", "click_listitem", "wait_text", "wait_any"}
+        for flow in ui_smoke.FLOWS:
+            for step in flow["steps"]:
+                self.assertIn(step[0], supported,
+                              f"{flow['name']} 用了未实现的步骤类型 {step[0]}")
+
+
 if __name__ == "__main__":
     unittest.main()

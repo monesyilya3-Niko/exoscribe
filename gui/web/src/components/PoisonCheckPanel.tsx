@@ -109,6 +109,11 @@ function PoisonScannerSection() {
         multiline
         rows={8}
         fullWidth
+        // 2026-11-27：此前只有 placeholder、没有可访问名称 —— 屏幕阅读器认不出这个输入框。
+        // 注意：aria-label 直接写在 TextField 上会落到外层 MuiFormControl 的 div，
+        // 输入框本身仍无名称（真机自动化 get_by_label 会解析到那个 div 而 fill 失败），
+        // 必须走 inputProps 才能贴到 textarea 元素上。
+        inputProps={{ 'aria-label': t('poison_input_aria', '待检测的章节正文或剧情草稿') }}
         placeholder={t('poison_placeholder', '请在此粘贴需要检测的章节正文或剧情草稿...')}
         value={text}
         onChange={(e) => setText(e.target.value)}

@@ -118,6 +118,41 @@ FLOWS: list[dict[str, Any]] = [
             ("wait_text", "聚合预览已生成"),
         ],
     },
+    {
+        "name": "毒点扫描出结论",
+        "workbench": "质量检验",
+        "tab": "毒点避雷",
+        # 纯本地规则扫描：不烧 token、不联网，适合每次冒烟都跑。
+        "steps": [
+            # 该输入框此前无 label，2026-11-27 补了 aria-label；这里按 label 定位，
+            # 顺带守护那条 a11y 修复不再被改回去。
+            ("fill", "待检测的章节正文或剧情草稿", SAMPLE_TEXT),
+            ("click", "一键扫描毒点"),
+            # 命中或干净都必须给结论，不能点了没反应
+            ("wait_any", ["检出问题清单", "干得漂亮"]),
+        ],
+    },
+    {
+        "name": "资产库打开详情",
+        "workbench": "资产库",
+        "tab": None,
+        "steps": [
+            ("click", "声线卡"),
+            ("wait_text", "声线卡"),
+            # 左侧导航也是 ListItemButton，必须排除（曾误点到「首页」跳回工作台）
+            ("click_listitem", None),
+            ("wait_text", "查看原始数据"),
+        ],
+    },
+    {
+        "name": "版权合规全量扫描",
+        "workbench": "系统",
+        "tab": "版权合规",
+        "steps": [
+            ("click", "全量扫描"),
+            ("wait_text", "PASS"),
+        ],
+    },
 ]
 
 
@@ -317,20 +352,41 @@ def run(port: int, shots_dir: str | None) -> int:
                 try:
                     page.get_by_role("button", name=flow["workbench"], exact=False).first.click(timeout=8_000)
                     page.wait_for_timeout(900)
-                    page.get_by_role("tab", name=flow["tab"], exact=False).first.click(timeout=8_000)
-                    page.wait_for_timeout(900)
+                    if flow.get("tab"):
+                        page.get_by_role("tab", name=flow["tab"], exact=False).first.click(timeout=8_000)
+                        page.wait_for_timeout(900)
                     for step in flow["steps"]:
                         kind = step[0]
                         if kind == "fill":
                             page.get_by_label(step[1], exact=False).first.fill(step[2])
+                        elif kind == "fill_placeholder":
+                            page.get_by_placeholder(step[1], exact=False).first.fill(step[2])
                         elif kind == "click":
                             page.get_by_role("button", name=step[1], exact=False).first.click(timeout=8_000)
+                            page.wait_for_timeout(2_500)
+                        elif kind == "click_listitem":
+                            # 资产库列表项：左侧导航同样用 ListItemButton（带 data-testid=nav-*），
+                            # 必须排除，否则会误点「首页」跳回工作台而不是打开资产详情。
+                            item = page.locator(
+                                '.MuiListItemButton-root:not([data-testid^="nav-"])',
+                            ).first
+                            item.click(timeout=8_000)
                             page.wait_for_timeout(2_500)
                         elif kind == "wait_text":
                             page.wait_for_timeout(1_500)
                             if step[1] not in page.inner_text("body"):
                                 row_f["ok"] = False
                                 row_f["issues"].append(f"结果里没有出现「{step[1]}」")
+                        elif kind == "wait_any":
+                            page.wait_for_timeout(1_500)
+                            body = page.inner_text("body")
+                            if not any(t in body for t in step[1]):
+                                row_f["ok"] = False
+                                row_f["issues"].append(
+                                    f"结果里没有出现任一预期结论 {step[1]}"
+                                )
+                        else:
+                            raise ValueError(f"未知步骤类型：{kind}")
                 except Exception as exc:  # noqa: BLE001
                     row_f["ok"] = False
                     row_f["issues"].append(f"流程失败：{type(exc).__name__}: {exc}")
