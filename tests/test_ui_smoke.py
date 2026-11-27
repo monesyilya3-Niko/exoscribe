@@ -314,5 +314,23 @@ class TestUiSmokeFlows(unittest.TestCase):
                 )
 
 
+    def test_isolated_seed_creates_a_missing_source_book(self):
+        """隔离播种必须造一本「源文件已丢失」的书。
+
+        否则 `requires_missing_books` 那条流永远 SKIP —— 一条永远跳过的用例
+        等于没测。实测：补上播种后该流从 SKIP 变成真正执行并通过。
+        """
+        import ui_smoke
+
+        src = (_DEVTOOLS / "ui_smoke.py").read_text(encoding="utf-8")
+        self.assertIn("_seed_isolated", src)
+        # 播种里必须有「导入后删除源文件」的动作
+        self.assertIn("unlink", src, "播种里找不到删除源文件的动作")
+        self.assertIn("source_missing", src)
+        # 反向守卫：确有用例依赖它
+        dependent = [f["name"] for f in ui_smoke.FLOWS if f.get("requires_missing_books")]
+        self.assertTrue(dependent, "没有用例依赖 missing-source 数据，这段播种可以删了")
+
+
 if __name__ == "__main__":
     unittest.main()

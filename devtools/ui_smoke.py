@@ -31,6 +31,7 @@ import re
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -518,6 +519,25 @@ def _seed_isolated(port: int) -> None:
         "project": "冒烟工程", "chapter_no": 1, "title": "第1章 试锋", "content": chapter,
     })
     print(f"[ui-smoke] 播种：写入第 1 章 -> {code}")
+
+    # 3) 造一本「源文件丢失」的书，让那条流真的能跑而不是永远 SKIP。
+    #    做法：写一个临时 txt → 导入 → 删掉源文件。
+    #    这条流守的是「书不会从列表里静默消失、且明说源文件没了」，
+    #    一直跳过等于没测。
+    try:
+        tmp_dir = Path(tempfile.mkdtemp(prefix="smoke-src-"))
+        src = tmp_dir / "冒烟-源文件会消失.txt"
+        src.write_text(
+            "第1章 空街\n\n雨停了。街上没有人。\n\n第2章 门\n\n门开着，屋里没有灯。\n",
+            encoding="utf-8",
+        )
+        code, body = _post("/api/import", {"path": str(src)})
+        print(f"[ui-smoke] 播种：导入待删源书 -> {code}")
+        if code == 200:
+            src.unlink(missing_ok=True)
+            print("[ui-smoke] 播种：已删除源文件（制造 source_missing）")
+    except (OSError, ValueError) as exc:  # 播种失败不该让整轮冒烟崩
+        print(f"[ui-smoke] 播种源文件丢失书失败（该流会 SKIP）: {exc}")
 
 
 def _has_missing_books(port: int) -> bool:
