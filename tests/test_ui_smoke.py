@@ -117,6 +117,9 @@ class TestUiSmokeCoverage(unittest.TestCase):
         self.assertTrue((ROOT / "devtools" / "ui_smoke.py").is_file())
         self.assertFalse((ROOT / "scripts" / "ui_smoke.py").exists(),
                          "ui_smoke.py 依赖 Playwright，不得放回 scripts/（铁律三）")
+        # 空库首启巡检同样是 Playwright 脚本，规则一致
+        self.assertTrue((ROOT / "devtools" / "empty_state_check.py").is_file(),
+                        "空库首启巡检脚本不见了")
 
 
 class TestUiSmokeSubtabs(unittest.TestCase):
