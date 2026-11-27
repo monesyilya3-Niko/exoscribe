@@ -75,7 +75,8 @@ const mockIssues: QcIssue[] = [
 describe('QcVisuals', () => {
   it('当 layers 为空时返回 null', () => {
     const { container } = render(<QcVisuals layers={[]} issues={[]} />)
-    expect(container.firstChild).toBeNull()
+    expect(screen.getByText(/暂无质检数据/)).toBeInTheDocument()
+    expect(container.firstChild).not.toBeNull()
   })
 
   it('中文默认环境下完整渲染条形总览、热力图与严重度分布', async () => {

@@ -44,12 +44,12 @@ export default function AsyncBoundary({
 
   if (loading) {
     return (
-      <Box sx={{ p: 2, minHeight }} data-testid="async-skeleton">
-        <Skeleton variant="text" width="30%" height={32} />
-        <Skeleton variant="text" width="90%" />
-        <Skeleton variant="text" width="80%" />
-        <Skeleton variant="rectangular" width="100%" height={minHeight / 3} sx={{ mt: 2 }} />
-        <Skeleton variant="rectangular" width="65%" height={minHeight / 3} sx={{ mt: 1 }} />
+      <Box sx={{ p: 2, minHeight, animation: 'fadeIn 0.25s ease both', '@keyframes fadeIn': { from: { opacity: 0 }, to: { opacity: 1 } } }} data-testid="async-skeleton">
+        <Skeleton animation="wave" variant="text" width="30%" height={32} sx={{ bgcolor: 'action.hover' }} />
+        <Skeleton animation="wave" variant="text" width="90%" sx={{ bgcolor: 'action.hover' }} />
+        <Skeleton animation="wave" variant="text" width="80%" sx={{ bgcolor: 'action.hover' }} />
+        <Skeleton animation="wave" variant="rounded" width="100%" height={minHeight / 3} sx={{ mt: 2, bgcolor: 'action.hover' }} />
+        <Skeleton animation="wave" variant="rounded" width="65%" height={minHeight / 3} sx={{ mt: 1, bgcolor: 'action.hover' }} />
       </Box>
     )
   }
@@ -84,17 +84,19 @@ export default function AsyncBoundary({
           alignItems: 'center',
           justifyContent: 'center',
           gap: 1,
+          animation: 'fadeIn 0.35s ease both',
+          '@keyframes fadeIn': { from: { opacity: 0, transform: 'translateY(6px)' }, to: { opacity: 1, transform: 'translateY(0)' } },
         }}
         data-testid="async-empty"
       >
-        <Typography variant="subtitle1">{resolvedEmptyTitle}</Typography>
+        <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{resolvedEmptyTitle}</Typography>
         {emptyHint && (
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 360, textAlign: 'center', lineHeight: 1.6 }}>
             {emptyHint}
           </Typography>
         )}
         {emptyCta && (
-          <Button variant="contained" size="small" onClick={emptyCta.onClick} sx={{ mt: 1 }}>
+          <Button variant="contained" size="small" onClick={emptyCta.onClick} sx={{ mt: 1.5 }}>
             {emptyCta.label}
           </Button>
         )}

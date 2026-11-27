@@ -76,11 +76,12 @@ export default function HomeDashboard() {
       .map(([k, v]) => ({ name: getKindLabel(k, t), value: v }))
   }, [overview, t])
 
+  const builtInAssets = 138 // 随 release 更新，对应不计入总库的内置精选；仅用于展示说明
   const kpis = overview ? [
-    { label: t('home_kpi_books'), value: overview.totalBooks, icon: <MenuBookIcon sx={{ fontSize: 28 }} />, accent: ink.cinnabar },
+    { label: t('home_kpi_books'), value: overview.totalBooks, sub: overview.totalImportedBooks != null ? `${overview.totalImportedBooks} ${t('home_kpi_books_imported', '已导入')}` : undefined, icon: <MenuBookIcon sx={{ fontSize: 28 }} />, accent: ink.cinnabar },
     { label: t('home_kpi_genre_packs'), value: overview.totalGenrePacks, icon: <StyleIcon sx={{ fontSize: 28 }} />, accent: ink.gold },
     { label: t('home_kpi_reports'), value: overview.totalReports, icon: <ArticleIcon sx={{ fontSize: 28 }} />, accent: ink.teal },
-    { label: t('home_kpi_assets'), value: overview.totalAssets, icon: <FolderIcon sx={{ fontSize: 28 }} />, accent: '#3A7CA5' },
+    { label: t('home_kpi_assets'), value: overview.totalAssets, sub: t('home_kpi_assets_sub', `含内置精选 ${builtInAssets} 项`), icon: <FolderIcon sx={{ fontSize: 28 }} />, accent: '#3A7CA5' },
   ] : []
 
   const retry = () => {
@@ -203,6 +204,12 @@ export default function HomeDashboard() {
         }}
       />
 
+      {/* —— 新手空库引导：已导入 0 本时强引导去分析，而非让用户对着 138 项内置资产发呆 —— */}
+      {overview && (overview.totalImportedBooks ?? overview.totalBooks) === 0 && (
+        <Alert severity="info" sx={{ mb: 2.5, borderRadius: 2 }} action={<Button size="small" variant="contained" onClick={() => setWorkbench('analysis' as WorkbenchKey)}>{t('home_empty_cta')}</Button>}>
+          {t('home_new_user_hint', '还没有你的作品——内置精选 138 项是示例，先去“分析拆书”导入一本 .txt/.md，跑完就能看到自己的资产与报告。')}
+        </Alert>
+      )}
       {/* —— KPI 卡片 —— */}
       <Grid container spacing={2.5} sx={{ mb: 3 }}>
         {kpis.map((k, i) => (
@@ -231,6 +238,11 @@ export default function HomeDashboard() {
                 <Typography variant="body2" color="text.secondary" sx={{ letterSpacing: '0.1em' }}>
                   {k.label}
                 </Typography>
+                {(k as { sub?: string }).sub && (
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, lineHeight: 1.4 }}>
+                    {(k as { sub?: string }).sub}
+                  </Typography>
+                )}
               </CardContent>
             </Card>
           </Grid>

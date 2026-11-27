@@ -44,6 +44,7 @@ import FileDownloadIcon from '@mui/icons-material/FileDownload'
 import AddIcon from '@mui/icons-material/Add'
 import NavigateNextIcon from '@mui/icons-material/NavigateNext'
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive'
+import { InkEmptyState } from './SkeletonBlocks'
 import * as clientMod from '../api/client'
 import {
   writingApi,
@@ -2312,8 +2313,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
               />
             ) : (
               <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1.5, color: 'text.secondary', minHeight: 420 }}>
-                <Typography variant="h6">{t('studio_no_work_yet', '还没有可写入的小说作品')}</Typography>
-                <Typography variant="body2">{t('studio_no_project_cta', '请先点右上角「+ 新建作品」建立工程；建立后即可在此写作、保存并质检。')}</Typography>
+                <InkEmptyState title={t('studio_no_work_yet', '还没有可写入的小说作品')} hint={t('studio_no_project_cta', '请先点右上角「+ 新建作品」建立工程；建立后即可在此写作、保存并质检。')} icon={<EditNoteIcon sx={{ fontSize: 36 }} />} />
               </Box>
             )}
           </Paper>

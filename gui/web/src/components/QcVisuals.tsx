@@ -178,7 +178,13 @@ export default function QcVisuals({
     }
   }, [issues, t])
 
-  if (!barOption) return null
+  if (!barOption) {
+    return (
+      <Paper sx={{ p: 3, textAlign: 'center' }}>
+        <Typography variant="body2" color="text.secondary">{t('qc_vis_empty', '暂无质检数据——先在“质量检验”运行一次全书 QC，图表会在这里展示十二维得分。')}</Typography>
+      </Paper>
+    )
+  }
 
   return (
     <Box>
