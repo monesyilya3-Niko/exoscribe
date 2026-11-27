@@ -586,6 +586,35 @@ def split_chapter_batches(book_id: str, idx: int, batch_size: int | None = None)
     } for b in batches]
 
 
+def _missing_source_hint(book_id: str) -> str | None:
+    """书在库里但源文件已丢失时，返回可行动的提示；否则 None。
+
+    2026-11-27 实测缺陷：``_BOOKS`` 是 LRU（上限 3 本），被淘汰后靠
+    ``source_path`` 透明重载。源文件早就没了的书重载必然失败，
+    ``_books_get`` 返回 None，上层于是报「未导入（请先 import）」——
+    可这本书**明明在资产库里**（列表里还标着「源文件丢失」）。
+    用户照提示去重新 import，只会得到一本重复书。
+    """
+    try:
+        rows = db.get_books(book_id=book_id)
+    except Exception as exc:  # noqa: BLE001 - 库不可用时不改变原行为
+        _log.warning("查询 books 表失败（源文件丢失判定跳过）: %s", exc)
+        return None
+    if not rows:
+        return None
+    src = rows[0].get("source_path") or None
+    if not src:
+        return None
+    try:
+        if Path(src).is_file():
+            return None
+    except OSError:
+        return None
+    return (f"书籍 {book_id} 的源文件已丢失（{src}）。"
+            f"原文件不在了就没法重新读取正文——请把书放回原路径后重试，"
+            f"或在管理后台删除这本书。")
+
+
 def _get_book_or_raise(book_id: str) -> dict[str, Any]:
     # 类型校验（2026-10-12 补）：book_id 在下面被用作 dict key，
     # 请求体传 {"book_id": ["a"]} 会以 "unhashable type: 'list'" 变 500。
@@ -594,7 +623,8 @@ def _get_book_or_raise(book_id: str) -> dict[str, Any]:
         raise ServiceError("book_id 必须为字符串", 400)
     book = _books_get(book_id)
     if book is None:
-        raise ServiceError(f"书籍 {book_id} 未导入（请先 import）", 404)
+        hint = _missing_source_hint(book_id)
+        raise ServiceError(hint or f"书籍 {book_id} 未导入（请先 import）", 404)
     return book
 
 
@@ -1355,7 +1385,8 @@ def get_status(book_id: str | None = None) -> dict[str, Any]:
     # 要看 resolve_state_path：只有真存在状态文件才算这本书有记录。
     if book_id not in _BOOKS and _books_get(book_id) is None:
         if state_store.resolve_state_path(book_id) is None:
-            raise ServiceError(f"书籍 {book_id} 未导入（请先 import）", 404)
+            hint = _missing_source_hint(book_id)
+            raise ServiceError(hint or f"书籍 {book_id} 未导入（请先 import）", 404)
 
     state = state_store.load_task(book_id)
     book = _books_get(book_id)
