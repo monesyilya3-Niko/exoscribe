@@ -122,11 +122,23 @@ class TestUiSmokeSubtabs(unittest.TestCase):
         """覆盖量下限：防止有人把 SUBTABS 清空后脚本仍报「全过」。"""
         import ui_smoke
 
-        self.assertGreaterEqual(len(ui_smoke.SUBTABS), 15,
+        self.assertGreaterEqual(len(ui_smoke.SUBTABS), 25,
                                 "子页签覆盖量骤降，检查是否被误删")
         covered_workbenches = {s["workbench"] for s in ui_smoke.SUBTABS}
-        self.assertGreaterEqual(len(covered_workbenches), 4,
-                                "至少 4 个工作台应有子页签覆盖")
+        self.assertGreaterEqual(len(covered_workbenches), 5,
+                                "至少 5 个工作台应有子页签覆盖")
+
+    def test_mode_switch_targets_are_tabs(self):
+        """带 mode 的条目，mode 名会是先点击的页签文案，必须非空且不是目标页签本身。"""
+        import ui_smoke
+
+        for spec in ui_smoke.SUBTABS:
+            mode = spec.get("mode")
+            if not mode:
+                continue
+            self.assertIsInstance(mode, str)
+            self.assertNotEqual(mode, spec["tab"],
+                                f"{spec['workbench']}/{spec['tab']} 的 mode 与 tab 相同，切换无意义")
 
     def test_no_duplicate_subtab(self):
         import ui_smoke

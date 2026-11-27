@@ -85,6 +85,17 @@ SUBTABS: list[dict[str, Any]] = [
     {"workbench": "system", "tab": "版权合规", "anchor": "版权合规扫描"},
     {"workbench": "system", "tab": "模型配置", "anchor": "模型管理"},
     {"workbench": "system", "tab": "设置", "anchor": "系统设置"},
+    # 辅助写作：需先切到「工坊流水线」才有这 9 个页签（默认是沉浸创作室）
+    {"workbench": "writing", "mode": "工坊流水线", "tab": "资产注入", "anchor": "声线卡（必选）"},
+    {"workbench": "writing", "mode": "工坊流水线", "tab": "AI 章节生成", "anchor": "选项目"},
+    {"workbench": "writing", "mode": "工坊流水线", "tab": "单章质检打分", "anchor": "双维度打分"},
+    # 注意：不能用「资产组装」——那是页签文案「拆书资产组装」的子串，会空转
+    {"workbench": "writing", "mode": "工坊流水线", "tab": "拆书资产组装", "anchor": "多轮拆书"},
+    {"workbench": "writing", "mode": "工坊流水线", "tab": "文风模型分析", "anchor": "风格分析"},
+    {"workbench": "writing", "mode": "工坊流水线", "tab": "创作者企划中心", "anchor": "写作项目"},
+    {"workbench": "writing", "mode": "工坊流水线", "tab": "去 AI 味实验室", "anchor": "全维度诊断与润色"},
+    {"workbench": "writing", "mode": "工坊流水线", "tab": "灵感与毒点避雷工坊", "anchor": "起名工坊"},
+    {"workbench": "writing", "mode": "工坊流水线", "tab": "小说精华数据库", "anchor": "精华工坊"},
 ]
 
 # 功能流：不只是「页面渲染出来了」，而是**真点按钮、真出结果**。
@@ -296,6 +307,10 @@ def run(port: int, shots_dir: str | None) -> int:
                         "workbench": wb["key"], "tab": spec["tab"], "ok": True, "issues": [],
                     }
                     try:
+                        # 有些工作台要先切模式（写作台默认是沉浸创作室，流水线页签才可见）
+                        if spec.get("mode"):
+                            page.get_by_role("tab", name=spec["mode"], exact=False).first.click(timeout=8_000)
+                            page.wait_for_timeout(1_000)
                         tab = page.get_by_role("tab", name=spec["tab"], exact=False).first
                         if tab.count() == 0:
                             sub["ok"] = False
