@@ -628,8 +628,12 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'en-US': 'Thresholds & writing preferences are edited in Settings; this page is read-only.',
   },
   home_new_user_hint: {
-    'zh-CN': '还没有你的作品——内置精选 138 项是示例，先去“分析拆书”导入一本 .txt/.md，跑完就能看到自己的资产与报告。',
-    'en-US': 'No books of yours yet — 138 built-in samples are examples. Go to Deconstruction and import a .txt/.md to see your own assets & reports.',
+    'zh-CN': '还没有你的作品——内置精选 {n} 项是示例，先去“分析拆书”导入一本 .txt/.md，跑完就能看到自己的资产与报告。',
+    'en-US': 'No books of yours yet — {n} built-in assets are examples. Go to Deconstruction and import a .txt/.md to see your own assets & reports.',
+  },
+  home_new_user_hint_plain: {
+    'zh-CN': '还没有你的作品——先去“分析拆书”导入一本 .txt/.md，跑完就能看到自己的资产与报告。',
+    'en-US': 'No books of yours yet — go to Deconstruction and import a .txt/.md to see your own assets & reports.',
   },
   home_kpi_books_imported: {
     'zh-CN': '已导入',

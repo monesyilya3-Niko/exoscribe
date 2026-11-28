@@ -99,6 +99,24 @@ describe('HomeDashboard 资产类型分布标签', () => {
     expect(screen.queryByText(/含内置精选/)).toBeNull()
   })
 
+  it('新手引导里的内置数量也来自后端，且未给时不说具体数字', async () => {
+    // 2026-11-27：新手引导文案曾写死「内置精选 138 项」，与 KPI 副标题是同源缺陷。
+    // 后端没给数量时改说「还没有你的作品——先去…」，不编一个数字出来。
+    appState.overview = { ...OVERVIEW, totalImportedBooks: 0, totalBooks: 0, builtinAssets: 140 }
+    const { unmount } = renderDashboard()
+    await waitFor(() => {
+      expect(screen.getByText(/内置精选 140 项是示例/)).toBeInTheDocument()
+    })
+    unmount()
+
+    appState.overview = { ...OVERVIEW, totalImportedBooks: 0, totalBooks: 0 }
+    renderDashboard()
+    await waitFor(() => {
+      expect(screen.getByText(/还没有你的作品——先去/)).toBeInTheDocument()
+    })
+    expect(screen.queryByText(/内置精选 \d+ 项是示例/)).toBeNull()
+  })
+
   it('camelCase 键渲染为共享表中的中文标签', async () => {
     renderDashboard()
 

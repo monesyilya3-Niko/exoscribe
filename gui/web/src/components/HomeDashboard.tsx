@@ -211,7 +211,12 @@ export default function HomeDashboard() {
       {/* —— 新手空库引导：已导入 0 本时强引导去分析，而非让用户对着 138 项内置资产发呆 —— */}
       {overview && (overview.totalImportedBooks ?? overview.totalBooks) === 0 && (
         <Alert severity="info" sx={{ mb: 2.5, borderRadius: 2 }} action={<Button size="small" variant="contained" onClick={() => setWorkbench('analysis' as WorkbenchKey)}>{t('home_empty_cta')}</Button>}>
-          {t('home_new_user_hint', '还没有你的作品——内置精选 138 项是示例，先去“分析拆书”导入一本 .txt/.md，跑完就能看到自己的资产与报告。')}
+          {builtInAssets > 0
+            ? t('home_new_user_hint',
+                '还没有你的作品——内置精选 {n} 项是示例，先去“分析拆书”导入一本 .txt/.md，跑完就能看到自己的资产与报告。',
+                { n: builtInAssets })
+            : t('home_new_user_hint_plain',
+                '还没有你的作品——先去“分析拆书”导入一本 .txt/.md，跑完就能看到自己的资产与报告。')}
         </Alert>
       )}
       {/* —— KPI 卡片 —— */}
