@@ -2,8 +2,8 @@
 // 首页曾维护第三份本地 KIND_LABELS（键为 camelCase、缺 distilled / proseCardIndex），
 // 于是「蒸馏规则」「题材文风卡索引」在饼图里显示成原始英文 kind。
 // 这里锁定：概览接口的 camelCase 键必须渲染成与共享表一致的中文标签，且不得出现 undefined。
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import HomeDashboard from './HomeDashboard'
 import { KIND_LABELS, kindLabel } from '../assetKindLabels'
 import { ThemeModeProvider } from '../state/ThemeModeContext'
@@ -55,9 +55,13 @@ vi.mock('../api/client', () => ({
   friendlyError: (e: unknown) => String(e),
 }))
 
+// 概览数据用可覆盖的持有者，便于逐条用例换数据。
+// （静态 mock 无法在单条用例里改 overview。）
+const appState = vi.hoisted(() => ({ overview: {} as Record<string, unknown> }))
+
 vi.mock('../state/AppContext', () => ({
   useApp: () => ({
-    overview: OVERVIEW,
+    overview: appState.overview,
     refreshOverview: vi.fn().mockResolvedValue(undefined),
     setWorkbench: vi.fn(),
   }),
@@ -71,6 +75,30 @@ vi.mock('./charts/PieChart', () => ({
 }))
 
 describe('HomeDashboard 资产类型分布标签', () => {
+  beforeEach(() => {
+    appState.overview = OVERVIEW
+  })
+
+  it('内置资产数量来自后端而不是前端写死的常量', async () => {
+    // 2026-11-27：此前 HomeDashboard 里写死 `const builtInAssets = 138`，
+    // 注释还写着「随 release 更新」——每加一个内置题材包都得记得改那个数字，
+    // 漏了就长期显示错的量。现在取 overview.builtinAssets。
+    appState.overview = { ...OVERVIEW, totalAssets: 55, builtinAssets: 140 }
+    renderDashboard()
+    await waitFor(() => {
+      expect(screen.getByText(/含内置精选 140 项/)).toBeInTheDocument()
+    })
+  })
+
+  it('后端未提供内置数量时不显示副标题（宁缺勿错）', async () => {
+    appState.overview = { ...OVERVIEW, totalAssets: 55 }
+    renderDashboard()
+    await waitFor(() => {
+      expect(screen.getByText('55')).toBeInTheDocument()
+    })
+    expect(screen.queryByText(/含内置精选/)).toBeNull()
+  })
+
   it('camelCase 键渲染为共享表中的中文标签', async () => {
     renderDashboard()
 

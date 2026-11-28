@@ -137,6 +137,8 @@ export interface Overview {
   totalReports: number
   totalAssets: number
   assetsByKind: Record<string, number>
+  /** 随包内置资产数量（后端按 <ROOT>/assets 实际计数）。0 / 缺省表示不清。 */
+  builtinAssets?: number
   modelConfigured: boolean
   modelReady?: boolean
   recentActivity: string[]

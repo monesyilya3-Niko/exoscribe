@@ -76,12 +76,16 @@ export default function HomeDashboard() {
       .map(([k, v]) => ({ name: getKindLabel(k, t), value: v }))
   }, [overview, t])
 
-  const builtInAssets = 138 // 随 release 更新，对应不计入总库的内置精选；仅用于展示说明
+  // 2026-11-27：内置资产数量改由后端按 <ROOT>/assets 实际计数（builtinAssets）。
+  // 此前这里是写死的 `const builtInAssets = 138`（注释还写着「随 release 更新」），
+  // 每加一个内置题材包就得记得改这个数字，漏了就长期显示错的量。
+  // 后端没给（发布包没带资产）时就不显示该副标题，而不是显示一个可能过期的数。
+  const builtInAssets = overview?.builtinAssets ?? 0
   const kpis = overview ? [
     { label: t('home_kpi_books'), value: overview.totalBooks, sub: overview.totalImportedBooks != null ? `${overview.totalImportedBooks} ${t('home_kpi_books_imported', '已导入')}` : undefined, icon: <MenuBookIcon sx={{ fontSize: 28 }} />, accent: ink.cinnabar },
     { label: t('home_kpi_genre_packs'), value: overview.totalGenrePacks, icon: <StyleIcon sx={{ fontSize: 28 }} />, accent: ink.gold },
     { label: t('home_kpi_reports'), value: overview.totalReports, icon: <ArticleIcon sx={{ fontSize: 28 }} />, accent: ink.teal },
-    { label: t('home_kpi_assets'), value: overview.totalAssets, sub: t('home_kpi_assets_sub', `含内置精选 ${builtInAssets} 项`), icon: <FolderIcon sx={{ fontSize: 28 }} />, accent: '#3A7CA5' },
+    { label: t('home_kpi_assets'), value: overview.totalAssets, sub: builtInAssets > 0 ? t('home_kpi_assets_sub', '含内置精选 {n} 项', { n: builtInAssets }) : undefined, icon: <FolderIcon sx={{ fontSize: 28 }} />, accent: '#3A7CA5' },
   ] : []
 
   const retry = () => {

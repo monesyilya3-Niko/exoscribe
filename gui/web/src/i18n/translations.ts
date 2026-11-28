@@ -636,8 +636,8 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'en-US': 'imported',
   },
   home_kpi_assets_sub: {
-    'zh-CN': '含内置精选 138 项',
-    'en-US': 'incl. 138 built-in samples',
+    'zh-CN': '含内置精选 {n} 项',
+    'en-US': 'incl. {n} built-in assets',
   },
   gen_inject_disabled_reason: {
     'zh-CN': '请至少选择一个资产（声线卡 / 题材包 / 笔法卡 / 蒸馏卡 / 题材文风卡）后再生成 Prompt',

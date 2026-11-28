@@ -908,6 +908,27 @@ class AssetIndex:
     def _report_total(self) -> int:
         return len(self._query_kind("report", None, None))
 
+    def _builtin_asset_total(self) -> int:
+        """随包内置资产数量（``<项目根>/assets/*.json``）。
+
+        2026-11-27：首页 KPI 的副标题「含内置精选 N 项」原先是前端写死的常量
+        （``const builtInAssets = 138``，注释还写着「随 release 更新」）。
+        每加一个内置题材包就得记得改那个数字，漏了就长期显示错的量。
+        改为后端按目录实际计数：
+          · 目录缺失（发布包没带资产）→ 0，前端据此不显示该副标题
+          · 计数失败一律回退 0，绝不因此让整个概览接口失败
+        """
+        try:
+            from gui import builtin_sync
+
+            src = builtin_sync.shipped_dir()
+            if src is None:
+                return 0
+            return sum(1 for p in src.glob("*.json") if p.is_file())
+        except Exception as exc:  # noqa: BLE001 - 概览是只读视图，不能因附加信息挂掉
+            _log.warning("统计内置资产数量失败，按 0 处理: %s", exc)
+            return 0
+
     def count_by_kind(self) -> dict[str, int]:
         """按 kind 计数（SQLite GROUP BY，空则回退扫描计数）。
 
@@ -1073,6 +1094,7 @@ class AssetIndex:
                 "total_reports": self._report_total(),
                 "total_assets": _asset_total(assets_by_kind),
                 "assets_by_kind": assets_by_kind,
+                "builtin_assets": self._builtin_asset_total(),
                 "model_configured": self._model_configured(),
                 "recent_activity": [],
             }
@@ -1085,6 +1107,7 @@ class AssetIndex:
             "total_reports": self._report_total(),
             "total_assets": _asset_total(assets_by_kind),
             "assets_by_kind": assets_by_kind,
+            "builtin_assets": self._builtin_asset_total(),
             "model_configured": data["model_configured"],
             "recent_activity": [],
         }
