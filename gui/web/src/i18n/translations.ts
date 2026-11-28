@@ -704,8 +704,8 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'en-US': 'No pattern matched for the rule demo. Use the AI writing studio for polishing.',
   },
   deslop_btn_compare_tip: {
-    'zh-CN': '仅 21 条固定规则示例，非 AI 改写；诊断未命中时不会产生改动',
-    'en-US': '21 fixed rule examples only, not AI rewriting. No change if no diagnostics match.',
+    'zh-CN': '仅 {n} 条固定规则示例，非 AI 改写；诊断未命中时不会产生改动',
+    'en-US': '{n} fixed rule examples only, not AI rewriting. No change if no diagnostics match.',
   },
 
   // 去 AI 味全维度诊断与润色 (DeslopPanel)

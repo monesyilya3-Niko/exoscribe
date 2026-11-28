@@ -24,6 +24,41 @@ import { ink, glassCard } from '../ink'
 import DiffReviewView from './DiffReviewView'
 import InlineGuide from './InlineGuide'
 
+/** 「规则示例对比」用的固定替换表（非 AI 改写，覆盖率有限）。
+ *
+ * 2026-11-27：从一串 `p = p.replace(...)` 改成数据表，条数由
+ * ``QUICK_POLISH_RULES.length`` 派生。此前提示文案写死「21 条」，
+ * 而表里实际是 22 条；更麻烦的是同一个数字还写死在 i18n 词条里，
+ * 加一条规则得记得改两处，漏了就长期显示错的量。
+ */
+const QUICK_POLISH_RULES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/这一刻[，,]?(?:时间|空气|呼吸)?仿佛(?:凝固|停止|静止)了?/g, '四周陷入了一片死寂'],
+  [/天地(?:之间|间)?仿佛只剩(?:下|下了)?/g, '目之所及只剩下'],
+  [/命运的齿轮(?:在这一刻|开始|悄然)?转动[。！？]?/g, ''],
+  [/十分愤怒感到生气/g, '攥紧了拳头'],
+  [/就在这时[，,]?/g, ''],
+  [/猛然间[，,]?/g, ''],
+  [/倒吸了一口(?:凉气|冷气)/g, '下意识屏住了呼吸'],
+  [/瞳孔(?:猛然|剧烈)?收缩/g, '目光骤然一凛'],
+  [/眼底(?:闪过|掠过)(?:一丝|一抹)?(?:复杂的|冰冷的|凌厉的)?(?:神色|光芒|暗芒)?/g, '眸色微沉'],
+  [/宛如(?:一[只头尊])?断了线的风筝/g, '整个人倒飞砸落'],
+  [/(?:不可置否|毋庸置疑|显而易见地?)/g, ''],
+  [/嘴角(?:微微)?勾起(?:一抹|一丝)?(?:玩味|戏谑|冰冷|嘲讽|残忍|淡淡)?的(?:笑意|弧度|冷笑)/g, '扯了扯嘴角'],
+  [/\ba testament to\b/gi, 'proof of'],
+  [/\b(?:delve|delves|delved|delving)(?:\s+deep)?\s+into\b/gi, 'explore'],
+  [/\b(?:rich\s+|intricate\s+)?tapestry\s+of\b/gi, 'depth of'],
+  [/\bbeacon\s+of\s+(?:hope|light)\b/gi, 'light'],
+  [/\bdance\s+of\s+(?:shadows|light)\b/gi, 'shadows moving'],
+  [/\bair\s+was\s+(?:thick|heavy)\s+with\s+tension\b/gi, 'tension gripped the room'],
+  [/\b(?:sent\s+chills?|a\s+shiver)\s+(?:down|ran\s+down)\s+(?:his|her|their|my)?\s*spine\b/gi, 'felt a sudden chill'],
+  [/\b(?:he|she|they|I)\s+could\s+hear\b/gi, 'heard'],
+  [/\b(?:he|she|they|I)\s+watched\s+as\b/gi, ''],
+  [/\bsaid\s+softly\b/gi, 'whispered'],
+  [/\breplied\s+coldly\b/gi, 'snapped'],
+]
+
+export const QUICK_POLISH_RULE_COUNT = QUICK_POLISH_RULES.length
+
 export default function DeslopPanel() {
   const { isDark } = useThemeMode()
   const { t, locale } = useI18n()
@@ -55,32 +90,14 @@ export default function DeslopPanel() {
 
   const handleQuickPolishSample = () => {
     if (!text.trim()) return
-    // 规则示例（非 AI 精修）：仅演示 21 条固定替换，覆盖率有限
-    // 已在按钮文案与提示中明确标注，避免误以为是 AI 改写
+    // 规则示例（非 AI 精修）：固定替换表。
+    // 2026-11-27：改成数据驱动——条数由 QUICK_POLISH_RULES.length 派生，
+    // 提示文案不再写死「21 条」。此前文案说 21，实际表里是 22 条，
+    // 同一份数字还写死在 i18n 词条里，加一条规则就得记得改两处。
     let p = text
-    p = p.replace(/这一刻[，,]?(?:时间|空气|呼吸)?仿佛(?:凝固|停止|静止)了?/g, '四周陷入了一片死寂')
-    p = p.replace(/天地(?:之间|间)?仿佛只剩(?:下|下了)?/g, '目之所及只剩下')
-    p = p.replace(/命运的齿轮(?:在这一刻|开始|悄然)?转动[。！？]?/g, '')
-    p = p.replace(/十分愤怒感到生气/g, '攥紧了拳头')
-    p = p.replace(/就在这时[，,]?/g, '')
-    p = p.replace(/猛然间[，,]?/g, '')
-    p = p.replace(/倒吸了一口(?:凉气|冷气)/g, '下意识屏住了呼吸')
-    p = p.replace(/瞳孔(?:猛然|剧烈)?收缩/g, '目光骤然一凛')
-    p = p.replace(/眼底(?:闪过|掠过)(?:一丝|一抹)?(?:复杂的|冰冷的|凌厉的)?(?:神色|光芒|暗芒)?/g, '眸色微沉')
-    p = p.replace(/宛如(?:一[只头尊])?断了线的风筝/g, '整个人倒飞砸落')
-    p = p.replace(/(?:不可置否|毋庸置疑|显而易见地?)/g, '')
-    p = p.replace(/嘴角(?:微微)?勾起(?:一抹|一丝)?(?:玩味|戏谑|冰冷|嘲讽|残忍|淡淡)?的(?:笑意|弧度|冷笑)/g, '扯了扯嘴角')
-    p = p.replace(/\ba testament to\b/gi, 'proof of')
-    p = p.replace(/\b(?:delve|delves|delved|delving)(?:\s+deep)?\s+into\b/gi, 'explore')
-    p = p.replace(/\b(?:rich\s+|intricate\s+)?tapestry\s+of\b/gi, 'depth of')
-    p = p.replace(/\bbeacon\s+of\s+(?:hope|light)\b/gi, 'light')
-    p = p.replace(/\bdance\s+of\s+(?:shadows|light)\b/gi, 'shadows moving')
-    p = p.replace(/\bair\s+was\s+(?:thick|heavy)\s+with\s+tension\b/gi, 'tension gripped the room')
-    p = p.replace(/\b(?:sent\s+chills?|a\s+shiver)\s+(?:down|ran\s+down)\s+(?:his|her|their|my)?\s*spine\b/gi, 'felt a sudden chill')
-    p = p.replace(/\b(?:he|she|they|I)\s+could\s+hear\b/gi, 'heard')
-    p = p.replace(/\b(?:he|she|they|I)\s+watched\s+as\b/gi, '')
-    p = p.replace(/\bsaid\s+softly\b/gi, 'whispered')
-    p = p.replace(/\breplied\s+coldly\b/gi, 'snapped')
+    for (const [pattern, replacement] of QUICK_POLISH_RULES) {
+      p = p.replace(pattern, replacement)
+    }
     if (p === text) {
       setError(t('deslop_polish_no_match', '规则示例未命中任何可替换句式，建议用 AI 写作台进行精修。'))
       return
@@ -131,7 +148,9 @@ export default function DeslopPanel() {
             size="small"
             startIcon={<CompareArrowsIcon />}
             onClick={handleQuickPolishSample}
-            title={t('deslop_btn_compare_tip', '仅 21 条固定规则示例，非 AI 改写；诊断未命中时不会产生改动')}
+            title={t('deslop_btn_compare_tip',
+              '仅 {n} 条固定规则示例，非 AI 改写；诊断未命中时不会产生改动',
+              { n: QUICK_POLISH_RULE_COUNT })}
           >
             {t('deslop_btn_compare', '规则示例对比')}
           </Button>

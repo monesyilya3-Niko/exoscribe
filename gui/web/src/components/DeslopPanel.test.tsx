@@ -1,6 +1,6 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import DeslopPanel from './DeslopPanel'
+import DeslopPanel, { QUICK_POLISH_RULE_COUNT } from './DeslopPanel'
 import { I18nProvider } from '../state/I18nContext'
 import { writeStorage, removeStorage } from '../safeStorage'
 
@@ -27,6 +27,33 @@ describe('DeslopPanel 去 AI 味诊断面板', () => {
     expect(screen.getByText('去 AI 味全维度诊断与润色')).toBeInTheDocument()
     expect(screen.getByPlaceholderText(/粘贴待检测的章节/)).toBeInTheDocument()
     expect(screen.getByText('开始去 AI 味诊断')).toBeInTheDocument()
+  })
+
+  it('规则示例的条数来自规则表，不写死在文案里', async () => {
+    // 2026-11-27：文案曾写死「21 条」，而规则表实际有 23 条；
+    // 同一个数字还写死在 i18n 词条里，加规则就得记得改两处。
+    // 现在条数由 QUICK_POLISH_RULES.length 派生。
+    // 「规则示例对比」按钮仅在已有诊断结果后出现，所以先跑一次诊断。
+    expect(QUICK_POLISH_RULE_COUNT).toBeGreaterThan(0)
+    mockDeslop.mockResolvedValueOnce({
+      aiScore: 10,
+      verdict: 'CLEAN',
+      verdictCn: '干净',
+      stats: { wordCount: 20, sentenceCount: 2, issuesCount: 0, rangDensity: 0 },
+      issues: [],
+      suggestions: [],
+    })
+    render(<DeslopPanel />)
+    fireEvent.change(screen.getByPlaceholderText(/粘贴待检测的章节/), {
+      target: { value: '雨停了，街上没有人。' },
+    })
+    fireEvent.click(screen.getByText('开始去 AI 味诊断'))
+    await waitFor(() => {
+      expect(
+        screen.getByTitle(new RegExp(`仅 ${QUICK_POLISH_RULE_COUNT} 条固定规则示例`)),
+      ).toBeInTheDocument()
+    })
+    expect(screen.queryByTitle(/仅 21 条固定规则示例/)).toBeNull()
   })
 
   it('输入文本后调用诊断并展示诊断报告', async () => {
