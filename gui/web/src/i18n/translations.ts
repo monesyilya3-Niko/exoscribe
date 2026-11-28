@@ -722,8 +722,11 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'en-US': 'Precision scan for LLM clichés, tautologies, filter words, mechanical parallelism, and passive phrasing',
   },
   deslop_btn_compare: {
-    'zh-CN': '一键生成去味稿并对比',
-    'en-US': 'Generate Polished Draft & Compare',
+    // 2026-11-27：原为「一键生成去味稿并对比」，与它自己的 tooltip
+    // 「仅 N 条固定规则示例，非 AI 改写」自相矛盾——「生成去味稿」听起来
+    // 就是 AI 精修，会让用户误判按钮能力。按代码注释的本意改回实话。
+    'zh-CN': '规则示例对比',
+    'en-US': 'Rule-based Sample Comparison',
   },
   deslop_placeholder: {
     'zh-CN': '在此粘贴待检测的章节或片段……（支持万字长文快速诊断）',

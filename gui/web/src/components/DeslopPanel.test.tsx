@@ -56,6 +56,37 @@ describe('DeslopPanel 去 AI 味诊断面板', () => {
     expect(screen.queryByTitle(/仅 21 条固定规则示例/)).toBeNull()
   })
 
+  it('规则示例对比真的执行替换（数据表重构后行为不变）', async () => {
+    // 2026-11-27：把 23 条 `p = p.replace(...)` 重构为 QUICK_POLISH_RULES 数据表。
+    // 重构最容易出的事就是抄错某条正则——界面不会报错，只是不再替换。
+    // 这里挑三条有代表性的规则，走完整交互（诊断 → 对比）验证真的替换了。
+    mockDeslop.mockResolvedValueOnce({
+      aiScore: 10,
+      verdict: 'CLEAN',
+      verdictCn: '干净',
+      stats: { wordCount: 20, sentenceCount: 2, issuesCount: 0, rangDensity: 0 },
+      issues: [],
+      suggestions: [],
+    })
+    const source = '这一刻时间仿佛凝固了。他倒吸了一口凉气。天地之间仿佛只剩下了他心跳的声音。'
+    render(<DeslopPanel />)
+    fireEvent.change(screen.getByPlaceholderText(/粘贴待检测的章节/), {
+      target: { value: source },
+    })
+    fireEvent.click(screen.getByText('开始去 AI 味诊断'))
+
+    const compareBtn = await screen.findByRole('button', { name: /规则示例对比/ })
+    fireEvent.click(compareBtn)
+
+    await waitFor(() => {
+      const body = document.body.textContent ?? ''
+      expect(body).toContain('四周陷入了一片死寂')
+      expect(body).toContain('下意识屏住了呼吸')
+      expect(body).toContain('目之所及只剩下')
+    })
+    // 注意：不能断言「原文套话不再出现」——双栏对比的左栏本来就显示原稿。
+  })
+
   it('输入文本后调用诊断并展示诊断报告', async () => {
     mockDeslop.mockResolvedValueOnce({
       aiScore: 42.5,
