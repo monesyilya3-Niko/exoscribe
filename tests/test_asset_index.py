@@ -232,13 +232,17 @@ class TestAssetIndex(unittest.TestCase):
         ov = self.idx.get_overview()
         self.assertEqual(ov["total_reports"], 2)
         self.assertEqual(ov["total_genre_packs"], 1)
-        self.assertIn("book", ov["assets_by_kind"])
-        # total_assets 只统计真资产（ASSET_KINDS），report/book 是虚拟 kind，
-        # 已由 total_reports/total_books 单独展示——计入会虚报（首页曾显示 69 而实际 55）。
-        expected_assets = sum(
-            v for k, v in ov["assets_by_kind"].items() if k not in ("report", "book")
-        )
-        self.assertEqual(ov["total_assets"], expected_assets)
+        # 2026-11-27：assets_by_kind 只含真资产卡。
+        # 此前它带着虚拟 kind（book / report），而 total_assets 只加 ASSET_KINDS，
+        # 于是「分类相加 ≠ 总数」（实测 53 vs 50）；管理后台把分类逐项列在
+        # 「资产」数字下面，用户自己加一下就对不上。
+        self.assertNotIn("book", ov["assets_by_kind"],
+                         "虚拟 kind book 不该出现在资产分类里（有 total_books 专门展示）")
+        self.assertNotIn("report", ov["assets_by_kind"],
+                         "虚拟 kind report 不该出现在资产分类里（有 total_reports 专门展示）")
+        self.assertEqual(
+            ov["total_assets"], sum(ov["assets_by_kind"].values()),
+            "分类相加必须等于总数——这是同一张卡片上的两个数字")
 
 
 class TestReportCountUnion(unittest.TestCase):
@@ -266,7 +270,10 @@ class TestReportCountUnion(unittest.TestCase):
             self.assertEqual(self.idx.count_by_kind()["report"], expected)
             overview = self.idx.get_overview()
             self.assertEqual(overview["total_reports"], expected)
-            self.assertEqual(overview["assets_by_kind"]["report"], expected)
+            # 2026-11-27：报告是虚拟 kind，不再混进 assets_by_kind
+            # （否则「资产」卡片的分类加起来对不上总数）。报告数只由
+            # total_reports 提供，这里断言两条口径仍然一致。
+            self.assertNotIn("report", overview["assets_by_kind"])
             self.assertEqual(self.idx.list_assets("report")["total"], expected)
 
     def test_db_only_and_disk_only_reports_are_summed(self):

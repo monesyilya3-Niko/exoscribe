@@ -1050,9 +1050,23 @@ class AssetIndex:
         def _asset_total(counts: dict[str, int]) -> int:
             return sum(counts.get(k, 0) for k in ASSET_KINDS)
 
+        def _real_kinds_only(counts: dict[str, int]) -> dict[str, int]:
+            """剔除「虚拟 kind」（book / report），只留真资产卡。
+
+            2026-11-27 实测缺陷：``total_assets`` 只加 ASSET_KINDS，而
+            ``assets_by_kind`` 原样返回含 book/report 的全量计数——于是
+            **分类相加 ≠ 总数**（实测 53 vs 50）。管理后台把分类逐项列在
+            「资产」数字下面，用户看到的就是「资产 50 · … · book 3 · report 0」，
+            自己加一下对不上。
+            首页饼图早就自己过滤了这两种，管理后台没过滤——与其让每个消费方
+            各过滤一遍，不如在源头就只给真资产；book/report 由
+            total_books / total_reports 单独提供。
+            """
+            return {k: v for k, v in counts.items() if k in ASSET_KINDS}
+
         if self._db_ready():
             counts = db.count_by_kind()
-            assets_by_kind = self.count_by_kind()
+            assets_by_kind = _real_kinds_only(self.count_by_kind())
             return {
                 "total_books": len(db.get_books()),
                 "total_genre_packs": counts.get("genre_pack", 0),
@@ -1064,12 +1078,13 @@ class AssetIndex:
             }
         data = self.scan()
         counts = data["counts"]
+        assets_by_kind = _real_kinds_only(counts)
         return {
             "total_books": counts.get("book", 0),
             "total_genre_packs": counts.get("genre_pack", 0),
             "total_reports": self._report_total(),
-            "total_assets": _asset_total(counts),
-            "assets_by_kind": counts,
+            "total_assets": _asset_total(assets_by_kind),
+            "assets_by_kind": assets_by_kind,
             "model_configured": data["model_configured"],
             "recent_activity": [],
         }
