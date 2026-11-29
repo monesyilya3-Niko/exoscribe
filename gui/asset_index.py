@@ -943,14 +943,16 @@ class AssetIndex:
             counts["report"] = self._report_total()
             counts["book"] = len(db.get_books())
             # 校正：只统计磁盘上确实存在的资产文件。
+            # 2026-11-29 修复：这里必须用**不分页**的 all_asset_kind_paths()。
+            # 原实现调 list_asset_rows()，而它默认 limit=50（分页默认值）——
+            # 校正只看得到前 50 行，首页于是把 143 个资产报成 50
+            # （genre_pack 51→9、prose_card 48→9），与资产库列表自相矛盾。
             try:
-                rows = db.list_asset_rows()
+                rows = db.all_asset_kind_paths()
                 present = {}
-                for r in rows:
-                    kind = r.get("kind")
+                for kind, path in rows:
                     if kind in ("report", "book"):
                         continue
-                    path = r.get("path")
                     try:
                         fp = migrate.resolve_rel_path(str(path))
                         if not fp.is_file():

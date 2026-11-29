@@ -560,6 +560,25 @@ def count_by_kind() -> dict[str, int]:
     return {r["kind"]: int(r["n"]) for r in rows}
 
 
+def all_asset_kind_paths() -> list[tuple[str, str]]:
+    """**不分页**地取出全部资产的 (kind, path)。
+
+    2026-11-29 实测缺陷：``asset_index.count_by_kind`` 要用「文件是否存在」校正
+    计数，却调了 ``list_asset_rows()``——那个函数默认 ``limit=50``（分页默认值）。
+    于是校正只看得到按名字排序的前 50 行：用户真实库有 143 个资产，
+    首页却只报 50（genre_pack 51→9、prose_card 48→9 全都断崖式缩水），
+    而资产库列表照常显示 143，两个页面自相矛盾。
+
+    分页是给「列表」用的；凡是**统计**都必须看全量，所以单独提供这个查询
+    （只取两列，代价比 list_asset_rows 更低）。
+    """
+    if not _db_ready():
+        return []
+    conn = get_conn()
+    rows = conn.execute("SELECT kind, path FROM assets").fetchall()
+    return [(str(r["kind"] or ""), str(r["path"] or "")) for r in rows]
+
+
 def get_asset_by_key(asset_key: str) -> dict[str, Any] | None:
     """按 asset_key 查询单条资产（供详情定位 path）。未建库时返回 None。"""
     if not _db_ready():
