@@ -4162,8 +4162,8 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'en-US': 'Refresh',
   },
   system_backup_ignored: {
-    'zh-CN': '另有 {n} 个手工备份不会被自动恢复（文件名不是时间戳格式）：{names}',
-    'en-US': '{n} manual backup(s) cannot be auto-restored (filename is not a timestamp): {names}',
+    'zh-CN': '另有 {n} 个手工备份不会被自动恢复（文件名不是时间戳格式）：{names}。如需使用其中某个，先停止服务，再把它复制成 index.db 覆盖同名文件。',
+    'en-US': '{n} manual backup(s) cannot be auto-restored (filename is not a timestamp): {names}. To use one, stop the service first, then copy it over index.db.',
   },
   system_backup_title: {
     'zh-CN': '本地数据库备份',
