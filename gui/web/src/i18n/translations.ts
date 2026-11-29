@@ -5655,6 +5655,10 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '仅含提供章节粒度的 {count} 个维度；得分为维度内归一（相对该维度各章最高分）。',
     'en-US': 'Contains {count} dimensions with chapter granularity; scores normalized to chapter maximums.',
   },
+  qc_vis_empty: {
+    'zh-CN': '暂无质检数据——先在“质量检验”运行一次全书 QC，图表会在这里展示十二维得分。',
+    'en-US': 'No QC data yet — run a full-book QC in Quality Check first; the radar will show all 12 dimensions here.',
+  },
   qc_vis_heatmap_aria: {
     'zh-CN': '章节维度得分率热力图',
     'en-US': 'Chapter-Dimension Score Rate Heatmap',
