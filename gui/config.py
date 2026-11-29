@@ -199,21 +199,62 @@ def resolve_host() -> str:
 
 
 def resolve_port(preferred: int | None = None) -> int:
-    """解析最终端口：参数 > 环境变量 > 默认值。L5：校验 1–65535。"""
+    """解析最终端口：参数 > 环境变量 > settings.json > 默认值。L5：校验 1–65535。
+
+    2026-11-29：补上 settings.json 回退。此前 ``update_settings`` 接受并写入
+    ``port``，而这里只认参数/环境变量——设置页的「端口」因此是个只写不读的
+    假开关（界面靠「需重启」chip 掩盖了这件事）。现在真正"重启后生效"。
+    """
     if preferred is not None:
         port = int(preferred)
     elif _ENV_PORT.isdigit():
         port = int(_ENV_PORT)
     else:
-        port = DEFAULT_PORT
+        saved = _saved_settings().get("port")
+        if isinstance(saved, int) and not isinstance(saved, bool) and 1 <= saved <= 65535:
+            port = saved
+        else:
+            port = DEFAULT_PORT
     if not (1 <= port <= 65535):
         raise ValueError(f"端口超出有效范围 1-65535: {port}")
     return port
 
 
 def batch_size_from_env() -> int:
-    """从环境变量读取批次大小，缺省用默认值。"""
+    """批次大小：环境变量 > settings.json > 默认值。
+
+    2026-11-29：此前只读环境变量，而 ``update_settings`` 是接受 ``batch_size``
+    并写进 settings.json 的——**写了永远不生效**。设置页把它做成只读展示
+    （配「需重启」chip + 环境变量提示），所以界面上看不出问题，但 API 这层
+    是个假开关。现在补上 settings.json 回退，与 ``get_settings`` 展示的口径
+    一致（它读的就是 settings.json）。
+
+    注意：本函数被高频调用，读文件开销可忽略（几百字节）；解析失败一律回退
+    默认值，绝不让配置错误变成启动失败。
+    """
     raw = os.environ.get("NOVEL_LAB_GUI_BATCH_SIZE", "").strip()
     if raw.isdigit() and int(raw) > 0:
         return int(raw)
+    saved = _saved_settings().get("batch_size")
+    if isinstance(saved, int) and not isinstance(saved, bool) and saved > 0:
+        return saved
     return DEFAULT_BATCH_SIZE
+
+
+def _saved_settings() -> dict:
+    """读取 ``STATE_ROOT/settings.json``（惰性、失败即空）。
+
+    刻意不 import ``gui.system_service``——它是上层，反向依赖会造成循环导入；
+    这里只需要读一个小 JSON 文件。路径**每次实时求值**，跟随测试对
+    ``config.STATE_ROOT`` 的重定向。
+    """
+    import json
+
+    try:
+        fp = STATE_ROOT / "settings.json"
+        if not fp.is_file():
+            return {}
+        data = json.loads(fp.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}

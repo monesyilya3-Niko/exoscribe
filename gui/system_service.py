@@ -367,7 +367,11 @@ def update_settings(updates: dict[str, Any]) -> dict[str, Any]:
                 raise ServiceError("max_attempts 必须为 1-10 的整数", 400)
             saved["writing"]["max_attempts"] = val
 
-    # 端口/批次大小（需重启生效，仅记录）
+    # 端口/批次大小（重启后生效）
+    # 2026-11-29：此前这里写着「仅记录」——因为 config 的两个解析函数只读
+    # 参数与环境变量，从不看 settings.json，写了等于没写。现在 config 补上了
+    # settings.json 回退，这两项才真的「重启后生效」。改动优先级：
+    #   命令行参数 > 环境变量 > settings.json > 默认值
     if "port" in updates:
         val = updates["port"]
         if isinstance(val, bool) or not isinstance(val, int) or not (1 <= val <= 65535):
