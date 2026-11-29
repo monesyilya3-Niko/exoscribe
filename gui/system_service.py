@@ -87,9 +87,13 @@ def _backup_summary() -> dict[str, Any]:
     覆盖数据库是不可逆操作，误点代价太大，交给用户显式执行命令更稳妥。
     """
     try:
+        from gui import migrate as _migrate
+
         root = config.STATE_ROOT
         items: list[dict[str, Any]] = []
-        for fp in sorted(root.glob("index.db.bak-*")):
+        # 与 --rollback 使用同一份选择逻辑（migrate.list_backups）：
+        # 只有时间戳命名的备份才真的能被回滚，界面列出别的文件等于误导。
+        for fp in _migrate.list_backups(root):
             try:
                 st = fp.stat()
             except OSError:
@@ -101,17 +105,21 @@ def _backup_summary() -> dict[str, Any]:
                 # 前端按需格式化（后端不猜时区）
                 "timestamp": fp.name.split("index.db.bak-", 1)[-1],
             })
+        # 存在但不能自动恢复的手工备份：如实报出来，避免用户以为它们可用
+        ignored = [p.name for p in _migrate.ignored_backups(root)]
         return {
             "items": items,
             "count": len(items),
+            "ignored": ignored,
             "dir": str(root),
             "restore_command": "python -m gui.migrate --rollback",
             "auto": True,
-            "keep": 3,
+            "keep": _migrate.BACKUP_KEEP,
         }
-    except OSError as exc:  # noqa: BLE001 - 状态接口不能因附加信息挂掉
+    except Exception as exc:  # noqa: BLE001 - 状态接口不能因附加信息挂掉
         _log.warning("统计数据库备份失败: %s", exc)
-        return {"items": [], "count": 0, "dir": "", "restore_command": "", "auto": True, "keep": 3}
+        return {"items": [], "count": 0, "ignored": [], "dir": "",
+                "restore_command": "", "auto": True, "keep": 3}
 
 
 def system_status() -> dict[str, Any]:

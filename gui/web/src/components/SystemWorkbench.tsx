@@ -117,11 +117,13 @@ function SystemStatusPanel() {
   const counts = status.counts as Record<string, unknown>
   const model = status.model as Record<string, unknown>
   const paths = status.paths as Record<string, string>
-  // 备份信息（后端 system_status.backups）：items/count/dir/restoreCommand/auto/keep
+  // 备份信息（后端 system_status.backups）：items/count/ignored/dir/restoreCommand/auto/keep
   const backups = (status.backups ?? {
-    items: [], count: 0, dir: '', restoreCommand: '', auto: true, keep: 3,
+    items: [], count: 0, ignored: [], dir: '', restoreCommand: '', auto: true, keep: 3,
   }) as {
     items: { name: string; bytes: number; timestamp: string }[]
+    /** 存在但**不能**被 --rollback 使用的手工备份文件名 */
+    ignored: string[]
     count: number; dir: string; restoreCommand: string; auto: boolean; keep: number
   }
 
@@ -193,6 +195,13 @@ function SystemStatusPanel() {
               {t('system_backup_restore_hint', '需要回滚时在项目目录执行：')}
               <code style={{ marginLeft: 4 }}>{backups.restoreCommand}</code>
             </Typography>
+            {(backups.ignored ?? []).length > 0 && (
+              <Typography variant="caption" color="warning.main" sx={{ display: 'block', mt: 0.5 }}>
+                {t('system_backup_ignored',
+                  '另有 {n} 个手工备份不会被自动恢复（文件名不是时间戳格式）：{names}',
+                  { n: (backups.ignored ?? []).length, names: (backups.ignored ?? []).join('、') })}
+              </Typography>
+            )}
           </>
         ) : (
           <Typography variant="body2" color="text.secondary">

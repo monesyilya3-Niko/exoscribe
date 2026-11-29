@@ -62,6 +62,31 @@ _REPORT_SUFFIX = (
 # 备份保留策略：只保留最近 N 个 ``*.bak-*``，超出自动清理最旧的（防运行时堆积）。
 BACKUP_KEEP = 3
 
+#: 能被 ``--rollback`` 恢复的备份文件名（时间戳白名单）。
+#: 2026-11-29：把它提成模块常量，是因为系统页的「本地备份」列表原先自己
+#: 用 glob("index.db.bak-*") 枚举——会把 ``index.db.bak-clean``、
+#: ``index.db.bak-manual-20261014-105914`` 这类手工文件也列出来，
+#: 而 rollback **只认时间戳格式**、根本不会用它们。用户看到列表却恢不回去，
+#: 是最糟的误导。两处口径必须同源，所以这里导出给上层复用。
+BACKUP_NAME_RE = re.compile(r"^index\.db\.bak-(\d{8}-\d{6})$")
+
+
+def list_backups(directory: Path | None = None) -> list[Path]:
+    """可回滚的备份列表（仅时间戳命名），按时间从旧到新排序。"""
+    parent = directory if directory is not None else db.db_path().parent
+    found = [p for p in parent.glob("index.db.bak-*") if BACKUP_NAME_RE.match(p.name)]
+    return sorted(found, key=lambda p: BACKUP_NAME_RE.match(p.name).group(1))
+
+
+def ignored_backups(directory: Path | None = None) -> list[Path]:
+    """``*.bak-*`` 里**不能**被 rollback 使用的文件（手工/特殊命名）。
+
+    单独暴露出来是为了「说实话」：它们确实存在、也确实不能自动恢复。
+    """
+    parent = directory if directory is not None else db.db_path().parent
+    return sorted(p for p in parent.glob("index.db.bak-*")
+                  if not BACKUP_NAME_RE.match(p.name))
+
 
 # ---------------------------------------------------------------------------
 # 推断规则（§6.2 / 6.3 / 6.5）
@@ -301,15 +326,12 @@ def rollback() -> Path | None:
     #
     # 改为正则白名单 + 按文件名时间戳排序（比 mtime 更可靠：备份可能被复制
     # 到别处再拷回，mtime 会变，而文件名内嵌的时间戳是其固有属性）。
-    _BACKUP_RE = re.compile(r"^index\.db\.bak-(\d{8}-\d{6})$")
-    backups = [
-        p for p in src.parent.glob("index.db.bak-*")
-        if _BACKUP_RE.match(p.name)
-    ]
+    # 选择逻辑收口到 list_backups()：系统页的备份列表与这里必须同源，
+    # 否则会出现「列表里有、却恢不回去」的误导（见 BACKUP_NAME_RE 注释）。
+    backups = list_backups(src.parent)
     if not backups:
         return None
-    # 按文件名内嵌时间戳排序（正则已保证格式统一，字符串序即时间序）。
-    latest = sorted(backups, key=lambda p: _BACKUP_RE.match(p.name).group(1))[-1]
+    latest = backups[-1]
     # B1：先校验备份，坏备份拒绝恢复。
     db._verify_backup(latest)
     db.close()  # 先关闭连接，避免 Windows 文件锁。

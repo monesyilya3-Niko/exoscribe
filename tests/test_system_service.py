@@ -250,5 +250,51 @@ class TestDiskSpaceGuards(unittest.TestCase):
         services._ensure_disk_space_for_analysis("x")  # 不应抛
 
 
+class TestBackupsSummary(unittest.TestCase):
+    """系统页的备份列表必须与 --rollback 的可用集合同源（2026-11-29）。
+
+    实测缺陷：界面用 glob("index.db.bak-*") 全收，把 ``index.db.bak-clean``、
+    ``index.db.bak-manual-20261014-105914`` 这类手工文件也列成"备份"，
+    而 rollback **只认时间戳格式**、根本不会用它们。
+    用户看到列表却恢不回去，是最糟的误导。
+    """
+
+    def setUp(self):
+        from gui import migrate
+        self.migrate = migrate
+        self._dir = Path(tempfile.mkdtemp(prefix="bk_summary_"))
+        self.addCleanup(lambda: shutil.rmtree(self._dir, ignore_errors=True))
+        self._saved = config.STATE_ROOT
+        config.STATE_ROOT = self._dir
+        self.addCleanup(lambda: setattr(config, "STATE_ROOT", self._saved))
+
+    def _touch(self, name: str, size: int = 64) -> None:
+        (self._dir / name).write_bytes(b"x" * size)
+
+    def test_only_timestamp_backups_are_listed_as_restorable(self):
+        self._touch("index.db.bak-20261128-080000")
+        self._touch("index.db.bak-20261129-080000")
+        self._touch("index.db.bak-clean")
+        self._touch("index.db.bak-manual-20261014-105914")
+
+        data = system_service.system_status()["backups"]
+        stamps = [it["timestamp"] for it in data["items"]]
+        self.assertEqual(stamps, ["20261128-080000", "20261129-080000"],
+                         "界面把不能回滚的手工文件也当成备份列出了")
+        self.assertEqual(data["count"], 2)
+        self.assertEqual(sorted(data["ignored"]),
+                         ["index.db.bak-clean", "index.db.bak-manual-20261014-105914"],
+                         "不能自动恢复的手工备份必须如实报出，而不是静默隐藏")
+
+    def test_summary_matches_rollback_candidates(self):
+        """两处口径同源：界面列出的 == rollback 会考虑的。"""
+        self._touch("index.db.bak-20261129-090000")
+        self._touch("index.db.bak-weird")
+
+        listed = {it["name"] for it in system_service.system_status()["backups"]["items"]}
+        candidates = {p.name for p in self.migrate.list_backups(self._dir)}
+        self.assertEqual(listed, candidates)
+
+
 if __name__ == "__main__":
     unittest.main()

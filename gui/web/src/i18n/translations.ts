@@ -4161,6 +4161,10 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '刷新',
     'en-US': 'Refresh',
   },
+  system_backup_ignored: {
+    'zh-CN': '另有 {n} 个手工备份不会被自动恢复（文件名不是时间戳格式）：{names}',
+    'en-US': '{n} manual backup(s) cannot be auto-restored (filename is not a timestamp): {names}',
+  },
   system_backup_title: {
     'zh-CN': '本地数据库备份',
     'en-US': 'Local database backups',
