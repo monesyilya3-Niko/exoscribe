@@ -704,28 +704,157 @@ def extract_macro_essence(
     }
 
 
+#: 常见汉语姓氏（用于中文人名识别）。刻意只收高频姓，控制误报。
+_COMMON_SURNAMES = (
+    "赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜"
+    "谢邹喻柏窦章云苏潘葛奚范彭郎鲁韦昌马苗凤花方俞任袁柳鲍史唐费廉岑薛"
+    "雷贺倪汤滕殷罗毕郝邬安常乐于时傅皮卞齐康伍余元卜顾孟平黄和穆萧尹姚"
+    "邵湛汪祁毛禹狄米贝明臧计伏成戴谈宋茅庞熊纪舒屈项祝董梁杜阮蓝闵席季"
+    "麻强贾路娄危江童颜郭梅盛林刁钟徐邱骆高夏蔡田樊胡凌霍虞万支柯昝管卢"
+    "莫经房裘缪干解应宗丁宣邓郁单杭洪包诸左石崔吉龚程邢裴陆荣翁荀羊惠甄"
+    "曲家封芮储靳段富巫乌焦巴牧山谷车侯全班秋仲伊宫宁仇栾暴甘厉戎祖武符"
+    "刘景詹束龙叶幸司韶郜黎蓟薄印宿白怀蒲邰鄂索咸籍赖卓蔺屠蒙池乔阴胥能"
+    "苍双闻莘党翟谭贡劳逄姬申扶堵冉宰郦雍桑桂濮牛寿通边扈燕冀浦尚农温别"
+    "庄晏柴瞿阎充慕连茹习宦艾鱼容向古易慎戈廖庾终暨居衡步都耿满弘匡国文"
+    "寇广禄阙东欧殳沃利蔚越隆师巩聂晁勾敖融冷辛简饶空曾沙养鞠须丰巢关"
+    "蒯相查后荆红游竺权盖益桓"
+)
+
+#: 人名的"称谓后缀"——命中则视为一个完整称谓名（如「云鹤长老」→ 云鹤）。
+_NAME_TITLES = ("长老", "宗主", "掌门", "师兄", "师姐", "师弟", "师妹",
+                "前辈", "大人", "公子", "姑娘", "执事", "掌柜", "护法", "堂主")
+
+_NAME_STOPWORDS = frozenset({
+    "什么", "怎么", "这个", "那个", "他们", "我们", "自己", "一个", "有些",
+    "这时", "突然", "虽然", "如果", "为了", "因为", "所以", "不过", "然而",
+    "只见", "若是", "时间", "空气", "眼前", "心中", "身上", "点头", "摇头",
+    "冷笑", "微微", "轻轻", "缓缓", "长长", "低声", "轻声",
+    # 称谓词不是人名（「师兄」「长老」会被姓氏+频率误判）
+    "师兄", "师姐", "师弟", "师妹", "师父", "师尊", "长老", "宗主", "掌门",
+    "前辈", "大人", "公子", "姑娘", "执事", "掌柜", "护法", "堂主",
+})
+
+#: 既是姓氏、又是高频虚词/量词的字。以它们开头的候选要更高频次才算人名，
+#: 否则「那一」「那缕」这类会混进来（实测噪声来源）。
+_AMBIGUOUS_SURNAMES = frozenset("那于时和与向从任应成安全包关车东")
+_AMBIGUOUS_MIN_FREQ = 4
+
+#: 不可能是人名尾字的字符（量词/代词/助词）。名字里出现这些基本是误判。
+_NON_NAME_TAIL_CHARS = frozenset(
+    "一两个些缕丝抹片阵声次里中上下儿子们的是了着过很家族派门"
+    # 物名后缀：丹药、法宝、功法这类高频词常被「姓氏+频率」误判成人名
+    # （实测「金丹」出现过 4 次就被当成了角色）。
+    "丹剑刀符阵诀功药草石玉珠器甲袍袋牌令印钟鼎旗册卷经图"
+)
+
+#: 人名后面常见的"动作/标点"起始字——用来判断该候选是否真的当主语用过。
+#: 例如「金丹」后面通常接「期/丹/不/已」，永远不会接「说/道/看」，
+#: 据此可以把物名（丹药、法宝）从人名候选里排掉。
+_NAME_FOLLOW_CHARS = frozenset(
+    "说道问答喊笑叹喝骂想看望瞧盯瞅见听走站坐躺趴抬低沉默点摇转伸收皱咬握"
+    "推拉拿放捏摸拂踏窜扑退进迎挡斩劈刺挥舞挑扛提捡拾翻抖掏拍敲踹跪跌"
+    "冲撞掠闪俯侧垂仰扭甩扬踢跺攥挠捂抱扶搀背牵追赶逃躲藏瞥扫瞪眯"
+)
+
+
+def _looks_like_name(cand: str) -> bool:
+    """粗筛候选人名：尾字不得是量词/助词等。"""
+    if len(cand) < 2:
+        return False
+    if any(ch in _NON_NAME_TAIL_CHARS for ch in cand[1:]):
+        return False
+    return True
+
+
+def _has_subject_context(text: str, name: str) -> bool:
+    """该候选是否至少出现过一次「像主语」的用法。
+
+    判据：名字后面紧跟**动作字**（说/道/看/走/挑…）。
+
+    2026-11-29：一开始还放行了「名字前面是标点/行首」这种情况，结果
+    「金丹」只要出现在句首就算通过——而丹药/法宝经常出现在句首。
+    去掉那条后，「金丹」后面接的永远是「期/丹/已」，不再被误判成人名；
+    真实人名则几乎总会跟一个动作（「沈青砚**挑**着两只空木桶」）。
+    """
+    start = 0
+    titles = tuple(_NAME_TITLES)
+    while True:
+        idx = text.find(name, start)
+        if idx < 0:
+            return False
+        end = idx + len(name)
+        nxt = text[end] if end < len(text) else ""
+        if nxt in _NAME_FOLLOW_CHARS:
+            return True
+        # 「云鹤长老」这种：名字后面紧跟称谓，同样算当过主语
+        if text.startswith(titles, end):
+            return True
+        start = idx + 1
+
+
 def extract_characters_from_text(text: str, top_n: int = 5) -> list[dict[str, Any]]:
-    """纯标准库正则提取高频出现的中文主角与配角名字候选。"""
-    # 匹配常见人物称谓与后接名字或常见中文名格式（姓氏+名）
-    # 排除常见代词与语气词
-    stopwords = {"什么", "怎么", "这个", "那个", "他们", "我们", "自己", "一个", "有些", "这时", "突然", "虽然", "如果", "为了", "因为", "所以", "不过", "然而", "只见", "若是"}
-    pattern = re.compile(r'(?:说|道|问|叹|笑|喝|喝道|冷笑|暗想|心道|喊道|喝问)\s*[,，:：]?\s*["“]')
+    """从中文正文里提取高频人物名（纯标准库，启发式）。
 
-    # 扫描对话前导名字（如 林轩冷笑道 / 萧炎叹息道）
-    names_counter: Counter[str] = Counter()
-    for m in re.finditer(r'([\u4e00-\u9fa5]{2,3})(?:冷笑|微笑道|大笑道|叹道|沉声道|怒喝道|摇了摇头|点了点头|拔出长剑|向前一步)', text):
-        name = m.group(1).strip()
-        if name not in stopwords:
-            names_counter[name] += 2
+    2026-11-29 实测缺陷：旧实现用「动作词前 2~3 字」当人名——
+    在真实示例书上返回值是
+        ['瞧瞧', '亮剑', '眯起眼', '捋须不', '长身而', '亲收弟']
+    全是动词短语，而真正的主角「沈青砚」在正文里出现 **40 次**却一次都没被提取。
+    用户看到的「核心人物」卡因此是错的（甚至为空壳）。
 
-    # 常规双字三字高频词补充
-    for m in re.finditer(r'(?:主角|公子|小姐|师兄|师弟|师姐|长老|前辈|宗主|道友)\s*([\u4e00-\u9fa5]{2,3})', text):
-        name = m.group(1).strip()
-        if name not in stopwords:
-            names_counter[name] += 3
+    旧实现还依赖「X道：\"…\"」这种说话标签，而现代网文大量直接写
+    「“……”」不加归属，那套规则基本命中不到。
 
-    top = names_counter.most_common(top_n)
-    return [{"name": name, "frequency": count} for name, count in top]
+    现在改为**姓氏 + 频率**识别（中文人名最稳定的信号）：
+      1. 取所有「常见姓氏 + 1~2 字」的候选（2 字名与 3 字名都收）
+      2. 统计各自在全文的出现次数，低于 ``MIN_FREQ`` 的直接丢弃
+      3. 长候选覆盖短候选：若「沈青砚」出现 ≥2 次，则丢弃它的子串「青砚」
+      4. 额外收「…长老 / …宗主」这类称谓名（姓名不在百家姓里也能识别）
+    这样得到的顺序按真实出现频次，主角自然排在最前。
+    """
+    MIN_FREQ = 2
+    surname_class = "".join(sorted(set(_COMMON_SURNAMES)))
+
+    counts: Counter[str] = Counter()
+    # 1) 姓氏开头：先取 3 字候选，再取 2 字候选（同一位置两者都记，
+    #    后续靠「长覆盖短」规则裁决，避免把「周远山」截成「周远」）
+    for m in re.finditer(rf"[{surname_class}][\u4e00-\u9fa5]{{1,2}}", text):
+        for length in (3, 2):
+            cand = m.group(0)[:length]
+            if len(cand) == length:
+                counts[cand] += 1
+
+    # 2) 称谓名：X长老 / X宗主（X 取 1~2 字）
+    for m in re.finditer(
+            rf"([\u4e00-\u9fa5]{{1,2}})(?:{'|'.join(_NAME_TITLES)})", text):
+        cand = m.group(1)
+        if len(cand) >= 2:
+            counts[cand] += 1
+
+    # 3) 过滤：停用词、尾字不像人名、歧义姓氏抬高门槛、频次不足、
+    #    以及必须至少出现过一次"像主语"的用法（剔除金丹/法宝这类物名）
+    cleaned: Counter[str] = Counter()
+    for name, n in counts.items():
+        if name in _NAME_STOPWORDS or not _looks_like_name(name):
+            continue
+        need = (_AMBIGUOUS_MIN_FREQ if name[0] in _AMBIGUOUS_SURNAMES else MIN_FREQ)
+        if n < need:
+            continue
+        if not _has_subject_context(text, name):
+            continue
+        cleaned[name] = n
+
+    # 4) 长覆盖短：若某候选是另一个更高频候选的子串，丢弃短的
+    ordered = sorted(cleaned.items(), key=lambda kv: (-kv[1], -len(kv[0])))
+    kept: list[tuple[str, int]] = []
+    for name, n in ordered:
+        if any(name != other and name in other and other_count >= n
+               for other, other_count in kept):
+            continue
+        kept.append((name, n))
+        if len(kept) >= top_n:
+            break
+
+    return [{"name": name, "frequency": n} for name, n in kept]
 
 
 def extract_opening_slice(chapters: list[tuple[str, str]]) -> dict[str, Any]:
