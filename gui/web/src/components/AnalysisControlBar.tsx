@@ -1,5 +1,6 @@
 // 一键分析控制条：题材下拉（必填，来自 /api/genres）+ 「一键分析」按钮 + 任务状态。
 import { useEffect, useRef, useState, useMemo } from 'react'
+import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
@@ -56,6 +57,8 @@ export default function AnalysisControlBar({ onGoResult, onGoProgress, onGenreCh
   const [busy, setBusy] = useState(false)
   const [errorKey, setErrorKey] = useState<string | null>(null)
   const [rawError, setRawError] = useState<string | null>(null)
+  // 事前提示（篇幅偏短 → 报告很可能不达万字门槛）。可关闭，不阻断分析。
+  const [preflightWarning, setPreflightWarning] = useState<string | null>(null)
 
   // P0-4：题材列表来自后端注册表（与后端校验同源），必填，无"未知"默认值。
   //
@@ -132,7 +135,11 @@ export default function AnalysisControlBar({ onGoResult, onGoProgress, onGenreCh
         if (onGoProgress) onGoProgress(genre)
         return
       }
-      await runFullAnalysis(genre)
+      const res = await runFullAnalysis(genre)
+      // 2026-11-27：后端会在启动前给出「篇幅偏短」提示。此前这条信息被丢掉，
+      // 用户拆一本 2 章的书要等十几分钟、烧掉 token 之后才发现报告不达标。
+      const warn = (res as { preflightWarning?: string } | void)?.preflightWarning
+      if (warn) setPreflightWarning(warn)
       // 2026-11-23：runFullAnalysis 只负责启动后台任务，立刻返回。旧实现随即
       // 跳到「结果」页，看到的是「尚未生成拆书结果」，像点了没反应。正确落点
       // 是进度页（能看到 running 状态、进度与失败原因）。
@@ -267,6 +274,16 @@ export default function AnalysisControlBar({ onGoResult, onGoProgress, onGenreCh
             </Button>
           )}
         </>
+      )}
+
+      {preflightWarning && (
+        <Alert
+          severity="warning"
+          sx={{ mt: 1, py: 0.25 }}
+          onClose={() => setPreflightWarning(null)}
+        >
+          {preflightWarning}
+        </Alert>
       )}
 
       {errorMessage && (

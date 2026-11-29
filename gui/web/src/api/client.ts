@@ -555,7 +555,7 @@ export async function runFullAnalysis(
   bookId: string,
   genre: string,
   modelId?: string,
-): Promise<{ taskId: string; cursor: string; status: string }> {
+): Promise<{ taskId: string; cursor: string; status: string; preflightWarning?: string }> {
   return toCamel(
     await request<Record<string, unknown>>('POST', '/analyze/full', {
       book_id: bookId,

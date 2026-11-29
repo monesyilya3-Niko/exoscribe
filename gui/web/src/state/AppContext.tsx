@@ -65,7 +65,7 @@ interface AppState {
   selectChapter: (idx: number) => Promise<void>
   refreshStatus: () => Promise<void>
   startAnalysis: (genre: string) => Promise<void>
-  runFullAnalysis: (genre: string) => Promise<void>
+  runFullAnalysis: (genre: string) => Promise<{ preflightWarning?: string } | void>
   pauseAnalysis: () => Promise<void>
   resumeAnalysis: (genre?: string) => Promise<void>
   retryFailed: () => Promise<void>
@@ -274,8 +274,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const runFullAnalysis = useCallback(async (genre: string) => {
     if (!bookIdRef.current) return
-    await api.runFullAnalysis(bookIdRef.current, genre)
+    // 2026-11-27：把后端的事前提示（篇幅偏短、报告很可能不达万字门槛）透传出去。
+    // 此前一律静默放行——用户拆一本 2 章的书，五遍扫描照跑、token 照烧，
+    // 最后报告必定不达标，而问题要等十几分钟才暴露。
+    const res = await api.runFullAnalysis(bookIdRef.current, genre)
     await refreshStatus()
+    return res as { preflightWarning?: string } | void
   }, [refreshStatus])
 
   const pauseAnalysis = useCallback(async () => {

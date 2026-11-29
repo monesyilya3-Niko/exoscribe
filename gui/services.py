@@ -817,7 +817,48 @@ def start_analysis(
     # 返回持久化的真实 cursor（断点），而非硬编码 c1-b0。
     state = state_store.load_state(book_id)
     cursor = state.get("cursor") or state_store.batch_id(1, 0)
-    return {"task_id": book_id, "cursor": cursor, "status": "running"}
+    return {"task_id": book_id, "cursor": cursor, "status": "running",
+            "preflight_warning": _short_book_warning(book_id)}
+
+
+#: 篇幅不足以撑起万字报告的经验阈值（与铁律二的 10000 字门槛对齐）。
+_LONG_REPORT_MIN_WORDS = 10_000
+#: CLI（scripts/pipeline.py）对 <5 章的稿件直接拒绝拆解。
+#: GUI **不能照搬硬拦截**：内置示例书只有 3 章，那是新用户的完整体验路径。
+_SHORT_BOOK_MIN_CHAPTERS = 5
+
+
+def _short_book_warning(book_id: str) -> str | None:
+    """篇幅偏短时给出**事前**提示；够长则返回 None。
+
+    2026-11-27 实测：CLI 有「章节过少（N），无法有效拆解」的前置拦截，
+    而 GUI 一路放行——用户拆一本 1 章的书，五遍扫描照样跑，token 照烧，
+    最后报告因不达万字门槛而失败。定位问题要等十几分钟且已花了钱。
+
+    这里不拦（拦了会堵死 3 章的内置示例），只提前说清楚风险。
+    """
+    try:
+        book = _books_get(book_id)
+        if not book:
+            return None
+        metrics = book.get("metrics") or {}
+        total_words = int(metrics.get("total_chars") or 0)
+        chapter_count = len(book.get("chapters") or [])
+    except (KeyError, TypeError, ValueError) as exc:  # noqa: BLE001 - 提示失败不该挡住分析
+        _log.warning("生成篇幅预检提示失败（不影响分析）: %s", exc)
+        return None
+
+    reasons = []
+    if chapter_count and chapter_count < _SHORT_BOOK_MIN_CHAPTERS:
+        reasons.append(f"仅 {chapter_count} 章（建议 ≥{_SHORT_BOOK_MIN_CHAPTERS} 章）")
+    if total_words and total_words < _LONG_REPORT_MIN_WORDS:
+        reasons.append(f"全文约 {total_words} 字（万字报告硬门槛 {_LONG_REPORT_MIN_WORDS} 字）")
+    if not reasons:
+        return None
+    return (f"该书篇幅偏短：{'；'.join(reasons)}。"
+            f"拆书仍会正常产出资产卡，但万字拆书报告很可能达不到门槛。"
+            f"导入更完整的稿子可以得到更可信的分析结论。")
+
 
 
 def _record_batch_failure(
