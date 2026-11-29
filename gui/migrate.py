@@ -251,7 +251,18 @@ def prune_backups(keep: int = BACKUP_KEEP) -> list[Path]:
     parent = db.db_path().parent
     if not parent.is_dir():
         return []
-    backups = sorted(parent.glob("*.bak-*"))  # 名字含可排序时间戳 → 升序即时间先后
+    # ⚠️ 2026-11-29 数据安全修复：只清理**本函数自己能产出的**备份
+    # （BACKUP_NAME_RE 时间戳白名单），绝不碰用户手工放的文件。
+    #
+    # 原实现用 glob("*.bak-*") 全收。备份名是固定宽度时间戳，字符串序即时间序，
+    # 但手工文件（如 index.db.bak-clean、index.db.bak-manual-20261014-105914）
+    # 的 'c'/'m' 都大于 '2'，在升序里排到**最后**——于是：
+    #   · 它们挤占 keep 名额，把真正的时间戳备份挤出保留窗口
+    #   · 极端情况（手工文件 ≥ keep）会把**全部可回滚备份删光**，
+    #     而 rollback 又不认手工文件 → 用户此后无任何可恢复的备份
+    # 实测构造：3 个时间戳 + 2 个手工文件，keep=3 时旧代码会删掉 2 个时间戳备份。
+    # 手工文件是用户的资产，本函数无权处置。
+    backups = list_backups(parent)
     keep = max(int(keep), 1)   # D21：至少保留 1 个，禁止经此函数删光
     if len(backups) <= keep:
         return []
