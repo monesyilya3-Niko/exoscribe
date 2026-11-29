@@ -4161,6 +4161,22 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '刷新',
     'en-US': 'Refresh',
   },
+  system_backup_title: {
+    'zh-CN': '本地数据库备份',
+    'en-US': 'Local database backups',
+  },
+  system_backup_desc: {
+    'zh-CN': '启动时与每日自动备份 index.db，保留最近 {keep} 个。',
+    'en-US': 'index.db is backed up at startup and daily; the latest {keep} are kept.',
+  },
+  system_backup_restore_hint: {
+    'zh-CN': '需要回滚时在项目目录执行：',
+    'en-US': 'To roll back, run this in the project directory: ',
+  },
+  system_backup_none: {
+    'zh-CN': '还没有备份文件（首次启动后会自动生成）。',
+    'en-US': 'No backups yet (one is created automatically after the first launch).',
+  },
   system_disk_title: {
     'zh-CN': '磁盘占用',
     'en-US': 'Disk Usage',

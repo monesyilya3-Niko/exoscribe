@@ -76,6 +76,44 @@ def _cache_ttl() -> float:
 # 系统状态
 # ---------------------------------------------------------------------------
 
+def _backup_summary() -> dict[str, Any]:
+    """本地数据库备份的可见性信息。
+
+    2026-11-29：备份一直在做（启动时 + 每日一次，保留最近 3 个），恢复能力也
+    有（``python -m gui.migrate --rollback``），但**界面上完全看不到**：
+    用户既不知道有备份，也不知道库坏了怎么救。只能备份不能发现的保险等于没有。
+
+    这里只做「摆事实」：列出备份文件与恢复命令。**不提供一键恢复按钮**——
+    覆盖数据库是不可逆操作，误点代价太大，交给用户显式执行命令更稳妥。
+    """
+    try:
+        root = config.STATE_ROOT
+        items: list[dict[str, Any]] = []
+        for fp in sorted(root.glob("index.db.bak-*")):
+            try:
+                st = fp.stat()
+            except OSError:
+                continue
+            items.append({
+                "name": fp.name,
+                "bytes": int(st.st_size),
+                # 备份名里的时间戳是 YYYYmmdd-HHMMSS，直接给原始串，
+                # 前端按需格式化（后端不猜时区）
+                "timestamp": fp.name.split("index.db.bak-", 1)[-1],
+            })
+        return {
+            "items": items,
+            "count": len(items),
+            "dir": str(root),
+            "restore_command": "python -m gui.migrate --rollback",
+            "auto": True,
+            "keep": 3,
+        }
+    except OSError as exc:  # noqa: BLE001 - 状态接口不能因附加信息挂掉
+        _log.warning("统计数据库备份失败: %s", exc)
+        return {"items": [], "count": 0, "dir": "", "restore_command": "", "auto": True, "keep": 3}
+
+
 def system_status() -> dict[str, Any]:
     """系统状态总览：磁盘、数据库、模型、任务。"""
     # 磁盘占用（带缓存，见 _DIR_SIZE_CACHE 注释）
@@ -143,6 +181,7 @@ def system_status() -> dict[str, Any]:
             "novel": str(config.NOVEL_DIR),
             "db": str(config.DB_PATH),
         },
+        "backups": _backup_summary(),
         "python": os.sys.version,
     }
 

@@ -117,6 +117,13 @@ function SystemStatusPanel() {
   const counts = status.counts as Record<string, unknown>
   const model = status.model as Record<string, unknown>
   const paths = status.paths as Record<string, string>
+  // 备份信息（后端 system_status.backups）：items/count/dir/restoreCommand/auto/keep
+  const backups = (status.backups ?? {
+    items: [], count: 0, dir: '', restoreCommand: '', auto: true, keep: 3,
+  }) as {
+    items: { name: string; bytes: number; timestamp: string }[]
+    count: number; dir: string; restoreCommand: string; auto: boolean; keep: number
+  }
 
   const fmtSize = (bytes: number) => {
     if (bytes > 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
@@ -161,6 +168,37 @@ function SystemStatusPanel() {
         <Typography variant="body2" color="text.secondary">
           {((counts.bookNames ?? counts.book_names ?? []) as string[]).join('、')}
         </Typography>
+      </Paper>
+
+      {/* 本地备份：备份天天在做、恢复也有命令，但此前界面上完全看不到——
+          用户既不知道有备份，库坏了也不知道怎么救。这里只摆事实 + 给出命令，
+          不提供一键恢复按钮（覆盖数据库不可逆，误点代价太大）。 */}
+      <Paper sx={{ p: 2, mb: 2 }}>
+        <Typography variant="subtitle2" gutterBottom>
+          {t('system_backup_title', '本地数据库备份')}
+        </Typography>
+        {backups.count > 0 ? (
+          <>
+            <Typography variant="body2" sx={{ mb: 0.5 }}>
+              {t('system_backup_desc',
+                '启动时与每日自动备份 index.db，保留最近 {keep} 个。',
+                { keep: backups.keep })}
+            </Typography>
+            {backups.items.map((b) => (
+              <Typography key={b.name} variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                {b.timestamp} · {fmtSize(b.bytes)}
+              </Typography>
+            ))}
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+              {t('system_backup_restore_hint', '需要回滚时在项目目录执行：')}
+              <code style={{ marginLeft: 4 }}>{backups.restoreCommand}</code>
+            </Typography>
+          </>
+        ) : (
+          <Typography variant="body2" color="text.secondary">
+            {t('system_backup_none', '还没有备份文件（首次启动后会自动生成）。')}
+          </Typography>
+        )}
       </Paper>
 
       <Paper sx={{ p: 2, mb: 2 }}>

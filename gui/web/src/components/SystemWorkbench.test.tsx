@@ -242,3 +242,41 @@ describe('SystemWorkbench 系统与合规工作台双语国际化支持', () => 
   })
 })
 
+
+describe('SystemWorkbench 本地备份可见性', () => {
+  it('有备份时列出时间戳并给出回滚命令；无备份时说明会自动生成', async () => {
+    // 2026-11-29：备份天天在做、恢复也有命令（python -m gui.migrate --rollback），
+    // 但界面上此前完全看不到——用户既不知道有备份，库坏了也不知道怎么救。
+    vi.mocked(systemApi.status).mockResolvedValue({
+      disk: {}, counts: {}, model: {}, paths: {},
+      backups: {
+        items: [
+          { name: 'index.db.bak-20261129-073000', bytes: 2048, timestamp: '20261129-073000' },
+          { name: 'index.db.bak-20261128-073000', bytes: 1024, timestamp: '20261128-073000' },
+        ],
+        count: 2,
+        dir: '/data/state',
+        restoreCommand: 'python -m gui.migrate --rollback',
+        auto: true,
+        keep: 3,
+      },
+    } as any)
+    const { unmount } = render(<SystemWorkbench />)
+    await waitFor(() => {
+      expect(screen.getByText('本地数据库备份')).toBeInTheDocument()
+      expect(screen.getByText(/20261129-073000/)).toBeInTheDocument()
+      expect(screen.getByText('python -m gui.migrate --rollback')).toBeInTheDocument()
+    })
+    unmount()
+
+    vi.mocked(systemApi.status).mockResolvedValue({
+      disk: {}, counts: {}, model: {}, paths: {},
+      backups: { items: [], count: 0, dir: '', restoreCommand: '', auto: true, keep: 3 },
+    } as any)
+    render(<SystemWorkbench />)
+    await waitFor(() => {
+      expect(screen.getByText(/还没有备份文件/)).toBeInTheDocument()
+    })
+    expect(screen.queryByText('python -m gui.migrate --rollback')).toBeNull()
+  })
+})
