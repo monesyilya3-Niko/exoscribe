@@ -5655,6 +5655,58 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '仅含提供章节粒度的 {count} 个维度；得分为维度内归一（相对该维度各章最高分）。',
     'en-US': 'Contains {count} dimensions with chapter granularity; scores normalized to chapter maximums.',
   },
+  essence_book_general: {
+    'zh-CN': '通用书籍',
+    'en-US': 'General book',
+  },
+  essence_chains_form_hint_ph: {
+    'zh-CN': '例如：男主身世玉佩、九品功法残卷、反派隐藏心腹',
+    'en-US': 'e.g. the jade pendant of the protagonist\'s origin; a damaged grade-9 technique scroll; the villain\'s hidden confidant',
+  },
+  essence_chain_cat_identity: {
+    'zh-CN': '身份谜题 (主角/配角隐藏血脉身世)',
+    'en-US': 'Identity mystery (hidden lineage of hero/sidekick)',
+  },
+  essence_chain_cat_power: {
+    'zh-CN': '力量伏笔 (神兵暗扣/功法反噬/禁制代价)',
+    'en-US': 'Power foreshadowing (hidden artifact / technique backlash / seal cost)',
+  },
+  essence_chain_cat_grudge: {
+    'zh-CN': '恩怨宿命 (灭族旧恨/宗门内奸/同盟背叛)',
+    'en-US': 'Grudge and fate (clan massacre / sect traitor / ally betrayal)',
+  },
+  essence_chain_cat_truth: {
+    'zh-CN': '世界真相 (末日成因/飞升骗局/神祇降临)',
+    'en-US': 'World truth (cause of the apocalypse / ascension hoax / descent of gods)',
+  },
+  essence_chain_cat_emotion: {
+    'zh-CN': '情感暗涌 (白月光之死/误会冰释/道侣心结)',
+    'en-US': 'Hidden feelings (death of the first love / cleared misunderstanding / partner\'s knot)',
+  },
+  essence_chains_payoff_ph: {
+    'zh-CN': '说明此伏笔如何前后呼应，为何能抓住读者注意力，高潮时如何反转或打脸',
+    'en-US': 'Explain how this thread pays off later, why it hooks readers, and how it flips at the climax',
+  },
+  essence_const_voice_ph: {
+    'zh-CN': '例如: 陆沉: 遵命, 绝望&#10;林清雪: 粗鄙',
+    'en-US': 'e.g. Lu Chen: as you command, despair&#10;Lin Qingxue: vulgar',
+  },
+  studio_guide_saved: {
+    'zh-CN': '指引已落盘：',
+    'en-US': 'Guide saved to: ',
+  },
+  studio_manual_import_title: {
+    'zh-CN': '手动入库（无模型时贴回正文）',
+    'en-US': 'Manual import (paste text back when no model is configured)',
+  },
+  pipe_quality_issues_label: {
+    'zh-CN': '质量问题：',
+    'en-US': 'Quality issues:',
+  },
+  pipe_assemble_title: {
+    'zh-CN': '资产组装',
+    'en-US': 'Asset assembly',
+  },
   qc_vis_empty: {
     'zh-CN': '暂无质检数据——先在“质量检验”运行一次全书 QC，图表会在这里展示十二维得分。',
     'en-US': 'No QC data yet — run a full-book QC in Quality Check first; the radar will show all 12 dimensions here.',

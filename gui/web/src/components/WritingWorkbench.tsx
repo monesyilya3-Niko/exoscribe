@@ -756,7 +756,7 @@ function GeneratePanel({ sel }: { sel: WritingAssetSelection }) {
           {taskState.status === 'degraded' && (
             <Alert severity="info" sx={{ mt: 1 }}>
               {taskState.notice}
-              {taskState.guidePath && <><br />指引已落盘：{taskState.guidePath}</>}
+              {taskState.guidePath && <><br />{t('studio_guide_saved', '指引已落盘：')}{taskState.guidePath}</>}
             </Alert>
           )}
           {taskState.status === 'error' && (
@@ -806,7 +806,7 @@ function GeneratePanel({ sel }: { sel: WritingAssetSelection }) {
         onInsert={(text) => setTask((prev) => (prev ? `${prev}\n${text}` : text))}
       />
       <Divider sx={{ my: 2 }} />
-      <Typography variant="subtitle1" gutterBottom>手动入库（无模型时贴回正文）</Typography>
+      <Typography variant="subtitle1" gutterBottom>{t('studio_manual_import_title', '手动入库（无模型时贴回正文）')}</Typography>
       <Box sx={{ mb: 1 }}>
         <ChapterEditor
           value={importContent}
@@ -925,7 +925,7 @@ function ScorePanel() {
           </Box>
           {result.quality.issues.length > 0 && (
             <Box sx={{ mt: 1 }}>
-              <Typography variant="caption" color="error">质量问题：</Typography>
+              <Typography variant="caption" color="error">{t('pipe_quality_issues_label', '质量问题：')}</Typography>
               {result.quality.issues.map((iss, i) => (
                 <Typography key={i} variant="body2" sx={{ fontSize: 12, color: 'error.main' }}>{iss}</Typography>
               ))}
@@ -979,7 +979,7 @@ function AssemblePanel({ sel }: { sel: WritingAssetSelection }) {
 
   return (
     <Box>
-      <Typography variant="h6" gutterBottom>资产组装</Typography>
+      <Typography variant="h6" gutterBottom>{t('pipe_assemble_title', '资产组装')}</Typography>
       <InlineGuide
         what={t('guide_assemble_what')}
         steps={[t('guide_assemble_step_1'), t('guide_assemble_step_2'), t('guide_assemble_step_3')]}
@@ -2520,12 +2520,12 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                         value={essenceCategory}
                         onChange={(e) => setEssenceCategory(e.target.value)}
                       >
-                        <MenuItem value="all">全部精华资产</MenuItem>
-                        <MenuItem value="outline">骨架大纲</MenuItem>
-                        <MenuItem value="hook">开篇钩子</MenuItem>
-                        <MenuItem value="character">人设反差</MenuItem>
-                        <MenuItem value="trope">爆款桥段</MenuItem>
-                        <MenuItem value="style">反AI口语</MenuItem>
+                        <MenuItem value="all">{t('essence_cat_all', '全部精华资产')}</MenuItem>
+                        <MenuItem value="outline">{t('essence_cat_outline', '骨架大纲')}</MenuItem>
+                        <MenuItem value="hook">{t('essence_cat_hook', '开篇钩子')}</MenuItem>
+                        <MenuItem value="character">{t('essence_cat_character', '人设反差')}</MenuItem>
+                        <MenuItem value="trope">{t('essence_cat_trope', '爆款桥段')}</MenuItem>
+                        <MenuItem value="style">{t('essence_cat_style', '反AI口语')}</MenuItem>
                       </TextField>
 
                       {essenceAssets.length === 0 ? (

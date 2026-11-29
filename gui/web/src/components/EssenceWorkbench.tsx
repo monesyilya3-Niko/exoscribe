@@ -1377,14 +1377,14 @@ function EssenceChainsSection() {
                 {b.title}
               </MenuItem>
             ))}
-            {books.length === 0 && <MenuItem value="general">通用书籍</MenuItem>}
+            {books.length === 0 && <MenuItem value="general">{t('essence_book_general', '通用书籍')}</MenuItem>}
           </TextField>
 
           <TextField
             fullWidth
             size="small"
             label={t('essence_chains_form_title')}
-            placeholder="例如：男主身世玉佩、九品功法残卷、反派隐藏心腹"
+            placeholder={t('essence_chains_form_hint_ph', '例如：男主身世玉佩、九品功法残卷、反派隐藏心腹')}
             value={formTitle}
             onChange={(e) => setFormTitle(e.target.value)}
           />
@@ -1397,11 +1397,11 @@ function EssenceChainsSection() {
             value={formCategory}
             onChange={(e) => setFormCategory(e.target.value)}
           >
-            <MenuItem value="身份谜题">身份谜题 (主角/配角隐藏血脉身世)</MenuItem>
-            <MenuItem value="力量伏笔">力量伏笔 (神兵暗扣/功法反噬/禁制代价)</MenuItem>
-            <MenuItem value="恩怨宿命">恩怨宿命 (灭族旧恨/宗门内奸/同盟背叛)</MenuItem>
-            <MenuItem value="世界真相">世界真相 (末日成因/飞升骗局/神祇降临)</MenuItem>
-            <MenuItem value="情感暗涌">情感暗涌 (白月光之死/误会冰释/道侣心结)</MenuItem>
+            <MenuItem value="身份谜题">{t('essence_chain_cat_identity', '身份谜题 (主角/配角隐藏血脉身世)')}</MenuItem>
+            <MenuItem value="力量伏笔">{t('essence_chain_cat_power', '力量伏笔 (神兵暗扣/功法反噬/禁制代价)')}</MenuItem>
+            <MenuItem value="恩怨宿命">{t('essence_chain_cat_grudge', '恩怨宿命 (灭族旧恨/宗门内奸/同盟背叛)')}</MenuItem>
+            <MenuItem value="世界真相">{t('essence_chain_cat_truth', '世界真相 (末日成因/飞升骗局/神祇降临)')}</MenuItem>
+            <MenuItem value="情感暗涌">{t('essence_chain_cat_emotion', '情感暗涌 (白月光之死/误会冰释/道侣心结)')}</MenuItem>
           </TextField>
 
           <Box sx={{ display: 'flex', gap: 2 }}>
@@ -1451,7 +1451,7 @@ function EssenceChainsSection() {
             rows={3}
             size="small"
             label={t('essence_chains_form_desc')}
-            placeholder="说明此伏笔如何前后呼应，为何能抓住读者注意力，高潮时如何反转或打脸"
+            placeholder={t('essence_chains_payoff_ph', '说明此伏笔如何前后呼应，为何能抓住读者注意力，高潮时如何反转或打脸')}
             value={formDesc}
             onChange={(e) => setFormDesc(e.target.value)}
           />
@@ -1566,7 +1566,7 @@ function ConstitutionCheckSection() {
         <TextField
           size="small"
           label={t('essence_const_voice_label')}
-          placeholder="例如: 陆沉: 遵命, 绝望&#10;林清雪: 粗鄙"
+          placeholder={t('essence_const_voice_ph', '例如: 陆沉: 遵命, 绝望&#10;林清雪: 粗鄙')}
           value={charVoiceInput}
           onChange={(e) => setCharVoiceInput(e.target.value)}
           fullWidth
