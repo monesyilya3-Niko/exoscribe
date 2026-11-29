@@ -117,6 +117,23 @@ describe('HomeDashboard 资产类型分布标签', () => {
     expect(screen.queryByText(/内置精选 \d+ 项是示例/)).toBeNull()
   })
 
+  it('有源文件丢失的书时给出清理入口，没有则不出现', async () => {
+    // 2026-11-29：用户库 8 本里 7 本源文件早已删除，首页此前毫无提示，
+    // 用户不会想到去管理后台清理，只能长期忍受一半是死数据的书库。
+    appState.overview = { ...OVERVIEW, booksSourceMissing: 7 }
+    const { unmount } = renderDashboard()
+    await waitFor(() => {
+      expect(screen.getByText(/有 7 本书的源文件已丢失/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /去管理后台清理/ })).toBeInTheDocument()
+    })
+    unmount()
+
+    appState.overview = { ...OVERVIEW }
+    renderDashboard()
+    await screen.findByTestId('pie-slices')
+    expect(screen.queryByText(/源文件已丢失/)).toBeNull()
+  })
+
   it('camelCase 键渲染为共享表中的中文标签', async () => {
     renderDashboard()
 

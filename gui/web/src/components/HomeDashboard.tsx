@@ -81,6 +81,8 @@ export default function HomeDashboard() {
   // 每加一个内置题材包就得记得改这个数字，漏了就长期显示错的量。
   // 后端没给（发布包没带资产）时就不显示该副标题，而不是显示一个可能过期的数。
   const builtInAssets = overview?.builtinAssets ?? 0
+  // 源文件已丢失的书数量（后端按 source_path 实际存在性统计）
+  const missingSourceBooks = overview?.booksSourceMissing ?? 0
   const kpis = overview ? [
     { label: t('home_kpi_books'), value: overview.totalBooks, sub: overview.totalImportedBooks != null ? `${overview.totalImportedBooks} ${t('home_kpi_books_imported', '已导入')}` : undefined, icon: <MenuBookIcon sx={{ fontSize: 28 }} />, accent: ink.cinnabar },
     { label: t('home_kpi_genre_packs'), value: overview.totalGenrePacks, icon: <StyleIcon sx={{ fontSize: 28 }} />, accent: ink.gold },
@@ -217,6 +219,22 @@ export default function HomeDashboard() {
                 { n: builtInAssets })
             : t('home_new_user_hint_plain',
                 '还没有你的作品——先去“分析拆书”导入一本 .txt/.md，跑完就能看到自己的资产与报告。')}
+        </Alert>
+      )}
+      {/* —— 源文件丢失提示：库里躺着打不开的书，给一个清理入口 —— */}
+      {missingSourceBooks > 0 && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 2.5, borderRadius: 2 }}
+          action={(
+            <Button size="small" variant="outlined" onClick={() => setWorkbench('admin' as WorkbenchKey)}>
+              {t('home_missing_source_cta', '去管理后台清理')}
+            </Button>
+          )}
+        >
+          {t('home_missing_source_hint',
+            '有 {n} 本书的源文件已丢失，现在打不开也没法重新分析。它们仍占着书库位置——可在管理后台逐本删除。',
+            { n: missingSourceBooks })}
         </Alert>
       )}
       {/* —— KPI 卡片 —— */}

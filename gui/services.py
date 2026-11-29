@@ -1820,6 +1820,24 @@ def get_overview() -> dict[str, Any]:
         ov["total_imported_books"] = len(db.get_books())
     except Exception:  # noqa: BLE001
         ov["total_imported_books"] = 0
+    # 2026-11-29：首页要能看出「库里躺着几本已经打不开的书」。
+    # 实测用户库 8 本里 7 本源文件早已被删——列表里只标了个红 chip，
+    # 首页毫无提示，用户不会想到去清理，只能长期忍受一半是死数据的书库。
+    # 这里数出真实数量，供首页给出「去管理后台清理」的入口。
+    try:
+        missing_books = 0
+        for row in db.get_books():
+            src = row.get("source_path") or ""
+            if not src:
+                continue
+            try:
+                if not Path(src).is_file():
+                    missing_books += 1
+            except OSError:
+                continue
+        ov["books_source_missing"] = missing_books
+    except Exception:  # noqa: BLE001 - 概览是只读视图，附加信息失败不影响主流程
+        ov["books_source_missing"] = 0
     # 2026-11-23：首页「使用旅程」第 3 步需要真实的写作/质检信号。
     # 旧判据只看资产数——内置资产 138 张，拆完一本书就让「写一章并质检」自动打勾。
     try:

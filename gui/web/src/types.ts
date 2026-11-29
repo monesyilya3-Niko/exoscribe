@@ -139,6 +139,8 @@ export interface Overview {
   assetsByKind: Record<string, number>
   /** 随包内置资产数量（后端按 <ROOT>/assets 实际计数）。0 / 缺省表示不清。 */
   builtinAssets?: number
+  /** 源文件已丢失、打不开的书数量（首页据此提示清理）。 */
+  booksSourceMissing?: number
   modelConfigured: boolean
   modelReady?: boolean
   recentActivity: string[]

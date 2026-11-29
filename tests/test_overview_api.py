@@ -253,5 +253,55 @@ class TestDiskReportsWhenDbEmpty(unittest.TestCase):
                          {"bookX-拆书报告", "bookX-笔法分析"})
 
 
+class TestOverviewMissingSourceBooks(unittest.TestCase):
+    """概览要数出「源文件已丢失的书」，首页据此给清理入口（2026-11-29）。
+
+    实测用户库 8 本里 7 本源文件早已被删：列表里只标了红 chip，首页毫无提示，
+    用户不会想到去管理后台清理。这里守的是 services.get_overview 的计数口径。
+    """
+
+    def setUp(self):
+        self._tmp = Path(tempfile.mkdtemp(prefix="ov_missing_"))
+        self._iso = _isolation.isolate_paths(self._tmp)
+        self._iso.__enter__()
+        from gui import db, services
+        self.db = db
+        self.services = services
+        db.init_schema()
+
+    def tearDown(self):
+        from gui import db as _db
+        _db.close()
+        self._iso.__exit__(None, None, None)
+
+    def _import(self, tag: str) -> tuple[str, Path]:
+        fp = self._tmp / f"丢失源-{tag}.txt"
+        fp.write_text("第1章 起\n\n雨停了。\n\n第2章 承\n\n门开着。\n", encoding="utf-8")
+        return self.services.import_book(str(fp))["book_id"], fp
+
+    def test_counts_books_whose_source_is_gone(self):
+        ids, paths = [], []
+        for i in range(3):
+            bid, fp = self._import(str(i))
+            ids.append(bid)
+            paths.append(fp)
+        # 删掉其中两本的源文件
+        paths[0].unlink()
+        paths[1].unlink()
+
+        ov = self.services.get_overview()
+        self.assertEqual(ov.get("books_source_missing"), 2,
+                         "源文件已丢失的书没被数出来，首页就不会提示清理")
+        self.assertEqual(ov.get("total_imported_books"), 3,
+                         "已导入总数不该被「源文件丢失」影响")
+
+    def test_zero_when_all_sources_present(self):
+        for i in range(2):
+            self._import(str(i))
+        ov = self.services.get_overview()
+        self.assertEqual(ov.get("books_source_missing"), 0,
+                         "源文件都在却报了丢失，会让用户以为库坏了")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -631,6 +631,14 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '还没有你的作品——内置精选 {n} 项是示例，先去“分析拆书”导入一本 .txt/.md，跑完就能看到自己的资产与报告。',
     'en-US': 'No books of yours yet — {n} built-in assets are examples. Go to Deconstruction and import a .txt/.md to see your own assets & reports.',
   },
+  home_missing_source_hint: {
+    'zh-CN': '有 {n} 本书的源文件已丢失，现在打不开也没法重新分析。它们仍占着书库位置——可在管理后台逐本删除。',
+    'en-US': '{n} book(s) lost their source file — they cannot be opened or re-analysed, yet still occupy the library. Delete them in Admin.',
+  },
+  home_missing_source_cta: {
+    'zh-CN': '去管理后台清理',
+    'en-US': 'Clean up in Admin',
+  },
   home_new_user_hint_plain: {
     'zh-CN': '还没有你的作品——先去“分析拆书”导入一本 .txt/.md，跑完就能看到自己的资产与报告。',
     'en-US': 'No books of yours yet — go to Deconstruction and import a .txt/.md to see your own assets & reports.',
