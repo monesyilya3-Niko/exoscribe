@@ -522,7 +522,7 @@ class TestMigrationUsesImmediateTransaction(unittest.TestCase):
     """
 
     def test_apply_migrations_uses_begin_immediate(self):
-        src_text = (ROOT / "gui" / "db.py").read_text(encoding="utf-8")
+        src_text = Path(db.__file__).read_text(encoding="utf-8")
         start = src_text.index("def apply_migrations()")
         end = src_text.index("def ", start + 10)
         block = src_text[start:end]
@@ -586,7 +586,7 @@ class TestResetAllCoversAllTables(unittest.TestCase):
 
     def test_table_list_is_discovered_dynamically(self):
         """结构守卫：表清单不得退回硬编码——否则将来加表又会漏。"""
-        src_text = (ROOT / "gui" / "db.py").read_text(encoding="utf-8")
+        src_text = Path(db.__file__).read_text(encoding="utf-8")
         start = src_text.index("def reset_all()")
         block = src_text[start:start + 1200]
         self.assertIn("sqlite_master", block,

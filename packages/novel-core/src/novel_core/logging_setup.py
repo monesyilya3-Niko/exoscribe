@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from logging.handlers import RotatingFileHandler
 
-from gui import config
+from . import config
 
 LOGGER_NAME = "novellab"
 LOG_DIR = config.STATE_ROOT / "logs"

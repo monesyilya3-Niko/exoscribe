@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from gui import config
+from . import config
 
 # 供服务层标注「SQLite 行对象」用的类型别名。
 #

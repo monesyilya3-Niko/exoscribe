@@ -43,11 +43,13 @@ if str(ROOT) not in sys.path:
 # 每条都必须有理由；无理由不得新增。
 ALLOWLIST = {
     # 测试契约直接 patch 这两个模块属性，且 setup_logging() 调用期才读取。
-    "gui/logging_setup.py",
+    "packages/novel-core/src/novel_core/logging_setup.py",
 }
 
-# 扫描范围：gui/ 与 scripts/ 的顶层 .py（web 前端不适用）。
-SCAN_DIRS = ("gui", "scripts")
+# 扫描范围：gui/、scripts/ 与 novel-core 的 .py（web 前端不适用）。
+# 2026-11-30 S2：内核模块迁入 packages/novel-core 后必须一起扫，
+# 否则搬走的文件会自动逃过守卫（守卫要跟着代码走）。
+SCAN_DIRS = ("gui", "scripts", "packages/novel-core/src/novel_core")
 SKIP_PARTS = {"web", "__pycache__", "build", "dist", "node_modules", "migrations"}
 
 
@@ -158,7 +160,11 @@ def find_destructive_calls_in_config() -> list[tuple[int, str]]:
     config.py 是路径常量模块：它的职责是计算路径，不应删除任何文件。
     迁移逻辑只允许复制/创建（幂等合并），删除操作一律禁止——P0-1 的教训。
     """
-    path = ROOT / "gui" / "config.py"
+    # 跟随模块 __file__：内核模块已迁入 packages/novel-core（S2），
+    # 写死 gui/config.py 会让守卫在搬迁后直接 FileNotFound 而失效。
+    from gui import config as _config
+
+    path = Path(_config.__file__)
     tree = ast.parse(path.read_text(encoding="utf-8"))
     hits: list[tuple[int, str]] = []
     for node in ast.walk(tree):

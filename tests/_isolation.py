@@ -28,7 +28,7 @@ from typing import Any
 from gui import config
 
 ROOT_DIR = config.ROOT_DIR
-CONFIG_SOURCE = ROOT_DIR / "gui" / "config.py"
+CONFIG_SOURCE = Path(config.__file__)
 
 # 代码布局类常量（非「可重定向的数据目录」），不参与隔离。
 INFRASTRUCTURE_CONSTANTS: tuple[str, ...] = (

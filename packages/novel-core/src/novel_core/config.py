@@ -9,10 +9,34 @@ import os
 import sys
 from pathlib import Path
 
-# GUI 包根目录（novel-lab/gui/）
-GUI_DIR = Path(__file__).resolve().parent
+
+def _find_project_root(start: Path) -> Path:
+    """定位项目根目录（含 pyproject.toml 与 gui/ 的那一层）。
+
+    2026-11-30（双产品线拆分 S2）：原实现写死 ``Path(__file__).parent.parent``，
+    一旦本模块被搬进 ``packages/novel-core/src/novel_core/``，深度变化会让
+    ROOT_DIR 指到 ``packages/novel-core/src``，所有数据/资产/前端路径全部错位。
+    改为向上查找标记文件，文件搬到哪一层都能找到根；安装成独立包时用
+    ``NOVEL_LAB_HOME`` 显式指定。
+    """
+    env = os.environ.get("NOVEL_LAB_HOME")
+    if env:
+        candidate = Path(env).expanduser().resolve()
+        if (candidate / "gui").is_dir() or (candidate / "pyproject.toml").is_file():
+            return candidate
+    for parent in [start, *start.parents]:
+        if (parent / "pyproject.toml").is_file() and (parent / "gui").is_dir():
+            return parent
+    # 兜底：保持旧语义（调用方所在目录的父级），避免异常布局下直接崩
+    return start.parent
+
+
 # novel-lab 项目根目录（novel-lab/）
-ROOT_DIR = GUI_DIR.parent
+ROOT_DIR = _find_project_root(Path(__file__).resolve().parent)
+# GUI 包根目录（novel-lab/gui/）
+# 注意：**必须由 ROOT_DIR 推导**，不能用 ``Path(__file__).parent``——
+# 本模块已搬到 packages/novel-core/src/novel_core/，与 gui/ 深度不同。
+GUI_DIR = ROOT_DIR / "gui"
 # scripts 目录（novel-lab/scripts/）
 SCRIPTS_DIR = ROOT_DIR / "scripts"
 # 前端源码目录（novel-lab/gui/web/）
