@@ -1,19 +1,23 @@
-"""novel-lab GUI 桥接层包标记。
+"""novel-lab GUI 桥接层包标记（双产品线拆分后的兼容桥）。
 
-本包是 CLI 的可视化外壳：同进程 import scripts/ 模块，用标准库 http.server
-起本地服务，前端（Vite+React）静态托管。后端严格遵守「纯标准库零第三方依赖」铁律。
+本包原先是「后端 + HTTP 服务 + 前端」的整体，2026-11-30 按
+``docs/ARCHITECTURE_dual_product.md`` 拆成三层：
 
-2026-11-30 双产品线拆分（S2）
------------------------------
-内核模块已分批迁往 ``packages/novel-core/src/novel_core/``。为了让现有
-**177 处 ``gui.xxx`` 引用**（gui 内部、tests、scripts）零改动继续工作，这里
-把已迁移的模块注册成 ``gui`` 的别名：
+    packages/novel-core/     内核：数据/服务/引擎（27 个模块）
+    packages/novel-desktop/  桌面壳：server / router / launch
+    gui/                     本桥接层 + 前端静态资源（gui/web）
+
+为了让全仓 **200+ 处 ``gui.xxx`` 引用**（gui 内部、tests、scripts、启动脚本）
+零改动继续工作，这里把已迁出的模块注册成别名：
 
     sys.modules["gui.config"] = novel_core.config
+    sys.modules["gui.server"] = novel_desktop.server
 
-这样 ``from gui import config`` 与 ``from novel_core import config`` 拿到的是
-**同一个模块对象**——不会出现「两份模块、两套全局状态」的隐蔽 bug。
-新增迁移模块时，只需往 ``_CORE_MODULES`` 里加名字。
+于是 ``from gui import config`` 与 ``from novel_core import config`` 拿到的是
+**同一个模块对象**——不会出现「两份模块、两套全局状态」的隐蔽 bug
+（那会导致 patch 一个、另一个不生效，隔离失效且测试仍是绿的）。
+
+新增迁出模块时，往 ``_CORE_MODULES`` / ``_DESKTOP_MODULES`` 里加名字即可。
 """
 from __future__ import annotations
 
@@ -23,7 +27,7 @@ from pathlib import Path
 
 __version__ = "1.3.1"
 
-#: 已迁入 novel-core 的模块名（相对于包根）
+#: 已迁入 novel-core 的模块名
 _CORE_MODULES: tuple[str, ...] = (
     "config",
     "logging_setup",
@@ -52,22 +56,33 @@ _CORE_MODULES: tuple[str, ...] = (
     "admin",
 )
 
-
-def _ensure_core_on_path() -> None:
-    """开发态（未安装）时把 packages/novel-core/src 加进 sys.path。"""
-    src = Path(__file__).resolve().parent.parent / "packages" / "novel-core" / "src"
-    if src.is_dir() and str(src) not in sys.path:
-        sys.path.insert(0, str(src))
+#: 已迁入 novel-desktop 的模块名
+_DESKTOP_MODULES: tuple[str, ...] = ("server", "router", "launch")
 
 
-_ensure_core_on_path()
+def _ensure_packages_on_path() -> None:
+    """开发态（未安装）时把 packages/*/src 加进 sys.path。"""
+    base = Path(__file__).resolve().parent.parent / "packages"
+    for pkg in ("novel-core", "novel-desktop"):
+        src = base / pkg / "src"
+        if src.is_dir() and str(src) not in sys.path:
+            sys.path.insert(0, str(src))
 
 
-def _register_core_aliases() -> None:
-    for name in _CORE_MODULES:
-        module = importlib.import_module(f"novel_core.{name}")
+_ensure_packages_on_path()
+
+
+def _register_aliases(module_names: tuple[str, ...], package: str) -> None:
+    for name in module_names:
+        module = importlib.import_module(f"{package}.{name}")
         sys.modules[f"{__name__}.{name}"] = module
         globals()[name] = module
 
 
-_register_core_aliases()
+_register_aliases(_CORE_MODULES, "novel_core")
+
+# 桌面壳**不预注册**：server / router / launch 在 gui/ 下各有一个物理兼容层，
+# 它们在被 import 时把 sys.modules 里的自己换成 novel_desktop 模块。
+# 若在这里预注册，``python -m gui.launch`` 会让 runpy 拿不到匹配的 loader
+# （实测报 "loader for novel_desktop.launch cannot handle gui.launch"），
+# 而这两个入口是 Start.bat / novel serve / 文档里的既有命令。

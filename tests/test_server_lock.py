@@ -213,7 +213,10 @@ class TestParentWatchdog(unittest.TestCase):
     """
 
     def setUp(self):
-        self.src = (ROOT / "gui" / "launch.py").read_text(encoding="utf-8")
+        # 跟随模块 __file__：launch 已迁入 novel-desktop（S3）
+        from gui import launch as _launch
+
+        self.src = Path(_launch.__file__).read_text(encoding='utf-8')
 
     def test_watchdog_uses_liveness_probe_not_getppid_compare(self):
         """核心守卫：看护必须探活，不得用 getppid 比较。"""

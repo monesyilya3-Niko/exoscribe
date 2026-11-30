@@ -16,8 +16,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from gui import services
 from gui.services import ServiceError
+
+from gui import services
 
 
 class TestSseEncodingFallback(unittest.TestCase):
@@ -40,7 +41,10 @@ class TestSseEncodingFallback(unittest.TestCase):
 
     def test_server_sse_writes_use_replace(self):
         from pathlib import Path as _P
-        src = (_P(__file__).resolve().parent.parent / "gui" / "server.py").read_text(
+
+        from gui import server as _srv
+
+        src = _P(_srv.__file__).read_text(
             encoding="utf-8")
         # SSE 段里所有 .encode() 都必须带 errors="replace"
         lines = [ln for ln in src.splitlines() if ".wfile.write(" in ln or "encode(" in ln]
@@ -85,7 +89,10 @@ class TestSendJsonEncodingFallback(unittest.TestCase):
 
     def test_server_uses_replace_errors(self):
         from pathlib import Path as _P
-        src = (_P(__file__).resolve().parent.parent / "gui" / "server.py").read_text(
+
+        from gui import server as _srv
+
+        src = _P(_srv.__file__).read_text(
             encoding="utf-8")
         self.assertIn('errors="replace"', src,
                       "服务端响应序列化缺少编码兜底")

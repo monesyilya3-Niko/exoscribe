@@ -60,7 +60,9 @@ def route_candidates(path: str) -> list[str]:
 
 
 def server_level_paths() -> set[str]:
-    text = (ROOT / "gui" / "server.py").read_text(encoding="utf-8")
+    from gui import server as _srv
+
+    text = Path(_srv.__file__).read_text(encoding='utf-8')
     return set(re.findall(r"""path\s*==\s*["'](/api/[^"']+)["']""", text))
 
 
