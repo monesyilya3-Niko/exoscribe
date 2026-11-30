@@ -39,9 +39,32 @@ ROOT_DIR = _find_project_root(Path(__file__).resolve().parent)
 GUI_DIR = ROOT_DIR / "gui"
 # scripts 目录（novel-lab/scripts/）
 SCRIPTS_DIR = ROOT_DIR / "scripts"
-# 前端源码目录（novel-lab/gui/web/）
-WEB_DIR = GUI_DIR / "web"
-# 前端预构建产物目录（novel-lab/gui/web/dist/）
+
+
+def _resolve_web_dir() -> Path:
+    """定位前端目录，**布局无关**（2026-11-30 为 S3b 铺路）。
+
+    两种布局都要支持：
+    - 历史/打包布局：``<root>/gui/web``（``desktop/sync_backend.py`` 把前端
+      拷进安装包的 ``backend/gui/web/dist``，Electron 侧按这个相对布局取文件）
+    - 三包布局：``<root>/packages/novel-desktop/src/novel_desktop/web``
+
+    优先三包布局（存在即用），否则回落 ``gui/web``。这样将来把目录搬走时
+    不必「一刀切」改运行时路径，也不会在打包环境里指到不存在的目录。
+    """
+    candidates = (
+        ROOT_DIR / "packages" / "novel-desktop" / "src" / "novel_desktop" / "web",
+        ROOT_DIR / "gui" / "web",
+    )
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return candidates[0]  # 都不存在时返回新布局路径，便于日志提示去建它
+
+
+# 前端源码目录（三包布局优先，回落 gui/web）
+WEB_DIR = _resolve_web_dir()
+# 前端预构建产物目录
 DIST_DIR = WEB_DIR / "dist"
 
 # 默认服务端口；被占用时自动 +1。

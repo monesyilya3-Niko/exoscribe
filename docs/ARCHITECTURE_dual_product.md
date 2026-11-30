@@ -114,9 +114,34 @@ CLI 对 Agent 的输出再包一层，保证**成功与失败同构、可直接 
 | **S1** | `packages/novel-cli` 落地：服务发现 + JSON 信封 + 退出码 + 具名命令 + `api` 逃生口 + `serve` | ✅ 完成 |
 | **S2** | `packages/novel-core` 抽出：27 个模块（config/db/logging/migrations + 服务层整簇），`gui` 保留为兼容别名 | ✅ 完成 |
 | **S3a** | `packages/novel-desktop` 落地：`server` / `router` / `launch` 迁入，`gui/` 保留物理兼容层 | ✅ 完成 |
-| **S3b** | `gui/web`（前端源码 + dist）迁入 `novel-desktop`，同步 vite/npm/dist 路径 | 待办 |
-| **S4** | 桌面端 GUI 内的"Agent 接入"面板：显示服务地址、token、可一键复制的命令 | 待办 |
+| **S3b** | `gui/web`（前端源码 + dist）迁入 `novel-desktop` | ⏸ **评估后暂缓**（见下） |
+| **S4** | 桌面端「Agent 接入」面板：服务地址 / 令牌 / 可复制命令 | ✅ 完成 |
 | **S5** | 清理：`gui` 兼容别名退役，文档与 CI 切到新包名 | 待办 |
+
+### 为什么 S3b 暂缓（2026-11-30 评估）
+
+前端目录不是普通的源码目录，它同时是**打包源**：
+
+```
+desktop/sync_backend.py   gui/web/dist/ → desktop/backend/gui/web/dist/
+desktop/main.js           Electron 按 backend/gui/web 的相对布局取文件
+```
+
+也就是说，**打包产物里的目录布局是 Electron 侧写死的**。物理搬目录必须同时改：
+运行时路径解析（`config.WEB_DIR`）、打包映射（`sync_backend.py`）、
+Electron 取文件路径（`main.js`）、CI 工作目录、dependabot 目录、打包测试断言。
+
+而打包产物**本机无法验证**（没有 Electron 构建环境）。盲目搬的结果是：
+源码态能跑、安装版白屏——比不搬更糟。
+
+已做的安全前置（本可用，已加测试）：
+
+* `config._resolve_web_dir()` **布局无关**：优先
+  `packages/novel-desktop/src/novel_desktop/web`，回落 `gui/web`。
+  将来真要搬时，运行时不需要「一刀切」改路径，且打包环境仍能找到 `gui/web`。
+* `tests/test_web_dir_resolution.py` 用构造的两种布局锁定优先级与回落。
+
+重启 S3b 的前置条件：能在真实 Electron 构建产物上跑一次安装包冒烟。
 
 ### 当前结构（S3a 后）
 
