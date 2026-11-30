@@ -1,5 +1,5 @@
 // M5 系统与合规工作台：系统状态 / 版权合规 / 模型配置 / 设置。
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import Box from '@mui/material/Box'
 import TextField from '@mui/material/TextField'
 import ContextHelpButton from './ContextHelpButton'
@@ -12,6 +12,7 @@ import Alert from '@mui/material/Alert'
 import CircularProgress from '@mui/material/CircularProgress'
 import Chip from '@mui/material/Chip'
 import { systemApi } from '../api/client'
+import { copyToClipboard } from '../utils/clipboard'
 import ModelManager from './ModelManager'
 import { friendlyError } from '../api/client'
 import { useI18n } from '../state/I18nContext'
@@ -88,8 +89,26 @@ export default function SystemWorkbench() {
 function SystemStatusPanel() {
   const { t } = useI18n()
   const [status, setStatus] = useState<Record<string, unknown> | null>(null)
+  const [agentInfo, setAgentInfo] = useState<Record<string, unknown> | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  // 复制反馈：区分「已复制」与「复制失败」（非安全上下文剪贴板不可用时如实报错，
+  // 不显示假的成功——DiffReviewView 2026-11-27 踩过这个坑）
+  const [copyMsg, setCopyMsg] = useState('')
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => () => {
+    if (copyTimer.current) clearTimeout(copyTimer.current)
+  }, [])
+
+  const handleCopy = async (text: string) => {
+    const ok = text ? await copyToClipboard(text) : false
+    setCopyMsg(ok
+      ? t('system_agent_copied', '已复制')
+      : t('system_agent_copy_failed', '复制失败：当前环境不允许访问剪贴板，请手动选中复制'))
+    if (copyTimer.current) clearTimeout(copyTimer.current)
+    copyTimer.current = setTimeout(() => setCopyMsg(''), 3000)
+  }
 
   const load = async () => {
     setLoading(true)
@@ -97,6 +116,12 @@ function SystemStatusPanel() {
     try {
       const data = await systemApi.status()
       setStatus(data as Record<string, unknown>)
+      // Agent 接入信息取不到不算失败：它是附加信息，不能拖垮整个状态页。
+      try {
+        setAgentInfo(await systemApi.agentInfo() as Record<string, unknown>)
+      } catch {
+        setAgentInfo(null)
+      }
     } catch (e) {
       setError(friendlyError(e))
     } finally {
@@ -207,6 +232,60 @@ function SystemStatusPanel() {
           <Typography variant="body2" color="text.secondary">
             {t('system_backup_none', '还没有备份文件（首次启动后会自动生成）。')}
           </Typography>
+        )}
+      </Paper>
+
+      {/* Agent 接入（S4）：两个产品共用同一份数据，但此前用户无从得知 Agent
+          该怎么连——地址、令牌、命令全靠翻文档。这里摊在界面上，可一键复制。
+          刻意只展示、不提供「自动配置」：Agent 通常跑在别的进程/机器上。 */}
+      <Paper sx={{ p: 2, mb: 2 }}>
+        <Typography variant="subtitle2" gutterBottom>
+          {t('system_agent_title', 'Agent 接入（终端版）')}
+        </Typography>
+        {agentInfo ? (
+          <>
+            <Typography variant="body2">
+              {t('system_agent_base_url', '服务地址：')}
+              <code>{String(agentInfo.baseUrl ?? '')}</code>
+              <Button size="small" sx={{ ml: 1 }}
+                onClick={() => handleCopy(String(agentInfo.baseUrl ?? ''))}>
+                {t('system_agent_copy', '复制')}
+              </Button>
+            </Typography>
+            <Typography variant="body2">
+              {t('system_agent_token', '访问令牌：')}
+              {agentInfo.tokenRequired
+                ? t('system_agent_token_on', '已启用（Agent 需带 NOVEL_LAB_TOKEN）')
+                : t('system_agent_token_off', '未启用（仅本机可访问）')}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+              {t('system_agent_shared',
+                '两版共用数据目录：{dir}（Agent 处理的结果，刷新桌面端即可见）',
+                { dir: String(agentInfo.dataDir ?? '') })}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+              {t('system_agent_cmds', '在终端执行：')}
+            </Typography>
+            {((agentInfo.commands ?? []) as { id: string; label: string; command: string; desc: string }[]).map((c) => (
+              <Box key={c.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5 }}>
+                <code style={{ flex: 1 }}>{c.command}</code>
+                <Typography variant="caption" color="text.secondary">{c.desc}</Typography>
+                <Button size="small" onClick={() => handleCopy(c.command)}>
+                  {t('system_agent_copy', '复制')}
+                </Button>
+              </Box>
+            ))}
+          </>
+        ) : (
+          <Typography variant="body2" color="text.secondary">
+            {t('system_agent_unavailable', '暂时取不到 Agent 接入信息（服务端可能未更新）。')}
+          </Typography>
+        )}
+        {copyMsg && (
+          <Alert severity={copyMsg === t('system_agent_copied', '已复制') ? 'success' : 'warning'}
+            sx={{ mt: 1, py: 0 }}>
+            {copyMsg}
+          </Alert>
         )}
       </Paper>
 

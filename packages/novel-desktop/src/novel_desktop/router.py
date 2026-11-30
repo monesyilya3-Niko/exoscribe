@@ -21,6 +21,16 @@ from novel_core.services import ServiceError
 
 _log = get_logger("router")
 
+#: 服务运行时信息（由 GuiServer 在绑定端口后写入）。
+#: 为什么不直接读 config：端口被占用时会自动 +1，配置值与实际监听值不同，
+#: 「Agent 接入」面板若显示配置值，用户照抄就会连到别的进程。
+RUNTIME: dict[str, Any] = {
+    "host": "127.0.0.1",
+    "port": 0,
+    "token_required": False,
+    "handshake": False,
+}
+
 # ---------------------------------------------------------------------------
 # 响应工具
 # ---------------------------------------------------------------------------
@@ -934,6 +944,67 @@ def _h_system_status(_params: dict[str, Any], _body: dict[str, Any]) -> dict[str
     return ok(system_service.system_status())
 
 
+def _h_system_agent_info(_params: dict[str, Any], _body: dict[str, Any]) -> dict[str, Any]:
+    """「Agent 接入」信息：让创作者知道 Agent 该怎么连这个服务。
+
+    2026-11-30（S4）：桌面端与 Agent 端共用同一份数据，但用户此前无从得知
+    Agent 的地址/令牌/命令——只能靠翻文档。这里把它摊在界面上：真实监听地址、
+    是否启用令牌、数据目录、可直接复制的命令清单。
+    """
+    from novel_core import config
+
+    host = str(RUNTIME.get("host") or "127.0.0.1")
+    port = int(RUNTIME.get("port") or 0)
+    display_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
+    base_url = f"http://{display_host}:{port}" if port else ""
+    token_required = bool(RUNTIME.get("token_required"))
+    data_dir = str(config.STATE_ROOT)
+
+    commands = [
+        {
+            "id": "health",
+            "label": "探活",
+            "command": "novel health",
+            "desc": "确认 Agent 能连上当前服务",
+        },
+        {
+            "id": "books",
+            "label": "书籍列表",
+            "command": "novel books",
+            "desc": "列出两个产品共用的书库",
+        },
+        {
+            "id": "status",
+            "label": "系统状态",
+            "command": "novel status",
+            "desc": "磁盘 / 数据库 / 模型配置",
+        },
+        {
+            "id": "api",
+            "label": "任意接口",
+            "command": "novel api GET /api/overview",
+            "desc": "逃生口：未封装成命令的接口也能直接调",
+        },
+    ]
+    return ok({
+        "base_url": base_url,
+        "host": display_host,
+        "port": port,
+        "token_required": token_required,
+        "handshake": bool(RUNTIME.get("handshake")),
+        "data_dir": data_dir,
+        "data_dir_shared": True,
+        "agent_version": "1.3.1",
+        "cli": {
+            "command": "novel",
+            "install_cmd": "pip install -e packages/novel-cli",
+            "dev_hint": "set PYTHONPATH=packages\\novel-cli\\src",
+        },
+        "commands": commands,
+        "service_file": str(config.STATE_ROOT / "service.json"),
+    })
+
+
 def _h_compliance_scan(_params: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
     from novel_core import system_service
     b = body or {}
@@ -1717,6 +1788,7 @@ ROUTES: list[tuple[str, re.Pattern, Callable[[dict, dict], dict]]] = [
     ("GET", re.compile(r"^/api/quality/reports/(?P<name>[^/]+)$"), _h_quality_report_get),
     # M5 系统与合规
     ("GET", re.compile(r"^/api/system/status$"), _h_system_status),
+    ("GET", re.compile(r"^/api/system/agent-info$"), _h_system_agent_info),
     ("POST", re.compile(r"^/api/system/compliance$"), _h_compliance_scan),
     ("GET", re.compile(r"^/api/system/models$"), _h_model_info),
     ("GET", re.compile(r"^/api/system/settings$"), _h_get_settings),

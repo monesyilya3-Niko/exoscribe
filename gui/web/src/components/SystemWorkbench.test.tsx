@@ -7,6 +7,7 @@ import { systemApi, modelApi } from '../api/client'
 vi.mock('../api/client', () => ({
   systemApi: {
     status: vi.fn(),
+    agentInfo: vi.fn(),
     compliance: vi.fn(),
     settings: vi.fn(),
   },
@@ -278,5 +279,67 @@ describe('SystemWorkbench 本地备份可见性', () => {
       expect(screen.getByText(/还没有备份文件/)).toBeInTheDocument()
     })
     expect(screen.queryByText('python -m gui.migrate --rollback')).toBeNull()
+  })
+})
+
+describe('SystemWorkbench Agent 接入信息', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('展示服务地址与可复制的命令，并说明两版共用数据目录', async () => {
+    vi.mocked(systemApi.status).mockResolvedValue({
+      disk: {}, counts: {}, model: {}, paths: {},
+    } as any)
+    vi.mocked(systemApi.agentInfo).mockResolvedValue({
+      baseUrl: 'http://127.0.0.1:8123',
+      port: 8123,
+      tokenRequired: false,
+      dataDir: '/data/暮冬念春',
+      dataDirShared: true,
+      commands: [
+        { id: 'health', label: '探活', command: 'novel health', desc: '确认能连上' },
+        { id: 'books', label: '书籍', command: 'novel books', desc: '列出书库' },
+      ],
+    } as any)
+
+    render(<SystemWorkbench />)
+    await waitFor(() => {
+      expect(screen.getByText('Agent 接入（终端版）')).toBeInTheDocument()
+      expect(screen.getByText('http://127.0.0.1:8123')).toBeInTheDocument()
+      expect(screen.getByText('novel health')).toBeInTheDocument()
+      expect(screen.getByText('novel books')).toBeInTheDocument()
+      // 两版共用数据目录要写清楚，否则用户不知道 Agent 的成果在哪看
+      expect(screen.getByText(/\/data\/暮冬念春/)).toBeInTheDocument()
+    })
+  })
+
+  it('token 启用时明确提示 Agent 需携带令牌', async () => {
+    vi.mocked(systemApi.status).mockResolvedValue({
+      disk: {}, counts: {}, model: {}, paths: {},
+    } as any)
+    vi.mocked(systemApi.agentInfo).mockResolvedValue({
+      baseUrl: 'http://127.0.0.1:8000', port: 8000,
+      tokenRequired: true, dataDir: '/d', commands: [],
+    } as any)
+
+    render(<SystemWorkbench />)
+    await waitFor(() => {
+      expect(screen.getByText(/已启用（Agent 需带 NOVEL_LAB_TOKEN）/)).toBeInTheDocument()
+    })
+  })
+
+  it('接口不可用时不拖垮状态页，只显示降级说明', async () => {
+    vi.mocked(systemApi.status).mockResolvedValue({
+      disk: {}, counts: {}, model: {}, paths: {},
+    } as any)
+    vi.mocked(systemApi.agentInfo).mockRejectedValue(new Error('404'))
+
+    render(<SystemWorkbench />)
+    await waitFor(() => {
+      // 状态页本身仍在（降级不拖垮整页）
+      expect(screen.getAllByText('系统状态').length).toBeGreaterThan(0)
+      expect(screen.getByText(/暂时取不到 Agent 接入信息/)).toBeInTheDocument()
+    })
   })
 })

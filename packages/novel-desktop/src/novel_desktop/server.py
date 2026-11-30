@@ -973,6 +973,15 @@ class GuiServer:
         self._httpd.daemon_threads = True
         # 身份握手：把 token 挂到 httpd 实例上，Handler 可经 self.server 访问。
         self._httpd.handshake_token = self.handshake_token
+        # 2026-11-30（S4）：把**实际监听地址**暴露给路由层，供「Agent 接入」面板
+        # 显示真实端口。不能只读 config：端口被占用时会自动 +1，配置值与实际值不同，
+        # 用户照着配置值去连就会连到别的进程。
+        router.RUNTIME.update({
+            "host": host,
+            "port": int(self._httpd.server_address[1]),
+            "token_required": bool(config.API_TOKEN),
+            "handshake": bool(self.handshake_token),
+        })
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
         self._thread.start()
         return host, port

@@ -20,7 +20,7 @@
   - [4.6 质量检查与合规体检](#46-质量检查与合规体检)
   - [4.7 平台投稿规则自检](#47-平台投稿规则自检)
   - [4.8 管理员系统、限流与审计日志](#48-管理员系统限流与审计日志)
-- [5. 全量 REST API 端点清单（141 端点速查）](#5-全量-rest-api-端点清单141-端点速查)
+- [5. 全量 REST API 端点清单（142 端点速查）](#5-全量-rest-api-端点清单141-端点速查)
 - [6. Python SDK 客户端封装范例（纯标准库，Agent 即拷即用）](#6-python-sdk-客户端封装范例纯标准库agent-即拷即用)
 - [7. Agent 调用注意事项与铁律](#7-agent-调用注意事项与铁律)
 
@@ -308,7 +308,7 @@ curl -s "$B/api/admin/audit" -b "nl_admin_session=<sid>"
 
 ---
 
-## 5. 全量 REST API 端点清单（141 端点速查）
+## 5. 全量 REST API 端点清单（142 端点速查）
 
 > 端点总数以 `len(gui.router.ROUTES)` 实测为准，`tests/test_doc_metrics.py` 守着本行数字。
 
@@ -402,6 +402,7 @@ curl -s "$B/api/admin/audit" -b "nl_admin_session=<sid>"
 | | `POST` | `/api/platform/litrpg/stat-box` | LitRPG 属性面板解析与格式化 |
 | | `POST` | `/api/platform/royalroad/format` | Royal Road BBCode 折叠排版 |
 | **模型与系统** | `GET` | `/api/system/status` | 系统健康、版本与存储统计 |
+| | `GET` | `/api/system/agent-info` | Agent 接入信息：真实监听地址、令牌状态、可复制命令 |
 | | `POST` | `/api/system/compliance` | 运行合规性审计检查 |
 | | `GET` | `/api/system/models` | 系统模型概况 |
 | | `GET` | `/api/system/settings` | 系统设置 |

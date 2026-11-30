@@ -958,6 +958,8 @@ export const qualityApi = {
 // 系统
 export const systemApi = {
   status: () => get<Record<string, unknown>>('/system/status'),
+  // Agent 接入信息（S4）：真实监听地址 / 令牌 / 可复制命令
+  agentInfo: () => get<Record<string, unknown>>('/system/agent-info'),
   compliance: (body?: Record<string, unknown>) => post<Record<string, unknown>>('/system/compliance', body ?? {}),
   models: () => get<Record<string, unknown>>('/system/models'),
   settings: () => get<Record<string, unknown>>('/system/settings'),

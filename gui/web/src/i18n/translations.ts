@@ -4165,6 +4165,50 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '另有 {n} 个手工备份不会被自动恢复（文件名不是时间戳格式）：{names}。如需使用其中某个，先停止服务，再把它复制成 index.db 覆盖同名文件。',
     'en-US': '{n} manual backup(s) cannot be auto-restored (filename is not a timestamp): {names}. To use one, stop the service first, then copy it over index.db.',
   },
+  system_agent_title: {
+    'zh-CN': 'Agent 接入（终端版）',
+    'en-US': 'Agent Access (terminal edition)',
+  },
+  system_agent_base_url: {
+    'zh-CN': '服务地址：',
+    'en-US': 'Service URL: ',
+  },
+  system_agent_token: {
+    'zh-CN': '访问令牌：',
+    'en-US': 'Access token: ',
+  },
+  system_agent_token_on: {
+    'zh-CN': '已启用（Agent 需带 NOVEL_LAB_TOKEN）',
+    'en-US': 'enabled (Agent must send NOVEL_LAB_TOKEN)',
+  },
+  system_agent_token_off: {
+    'zh-CN': '未启用（仅本机可访问）',
+    'en-US': 'disabled (loopback access only)',
+  },
+  system_agent_shared: {
+    'zh-CN': '两版共用数据目录：{dir}（Agent 处理的结果，刷新桌面端即可见）',
+    'en-US': 'Both editions share the data directory {dir}; refresh the desktop app to see Agent results.',
+  },
+  system_agent_cmds: {
+    'zh-CN': '在终端执行：',
+    'en-US': 'Run in a terminal:',
+  },
+  system_agent_copy: {
+    'zh-CN': '复制',
+    'en-US': 'Copy',
+  },
+  system_agent_copied: {
+    'zh-CN': '已复制',
+    'en-US': 'Copied',
+  },
+  system_agent_copy_failed: {
+    'zh-CN': '复制失败：当前环境不允许访问剪贴板，请手动选中复制',
+    'en-US': 'Copy failed: clipboard unavailable in this context. Please select the text and copy manually.',
+  },
+  system_agent_unavailable: {
+    'zh-CN': '暂时取不到 Agent 接入信息（服务端可能未更新）。',
+    'en-US': 'Agent access info is unavailable (the server may be out of date).',
+  },
   system_backup_title: {
     'zh-CN': '本地数据库备份',
     'en-US': 'Local database backups',
