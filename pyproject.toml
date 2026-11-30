@@ -34,7 +34,7 @@ ignore = [
 ]
 
 [tool.coverage.run]
-source = ["gui", "scripts"]
+source = ["gui", "scripts", "packages/novel-cli/src"]
 omit = [
     "gui/web/*",
     "*/__pycache__/*",

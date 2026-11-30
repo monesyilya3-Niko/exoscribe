@@ -1,0 +1,179 @@
+"""数据目录与服务发现。
+
+Agent 调 CLI 时不该关心端口从哪来，所以服务启动时把定位信息写进
+``<数据根>/service.json``；CLI 读它即可。
+
+失败情形必须**可区分**：文件不存在（从没启动过）、文件陈旧（进程已退出）、
+端口不通（进程活着但没监听）——三者给 Agent 的建议完全不同。
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+SERVICE_FILE = "service.json"
+#: 服务目录名（与桌面端一致）
+APP_DIR_NAME = "暮冬念春"
+
+
+def data_dir(explicit: str | None = None) -> Path:
+    """数据根目录。
+
+    优先级：显式参数 > ``NOVEL_LAB_DATA_DIR`` > ``XUAN_DATA_DIR`` > 平台默认。
+    """
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    for env in ("NOVEL_LAB_DATA_DIR", "XUAN_DATA_DIR"):
+        val = os.environ.get(env)
+        if val:
+            return Path(val).expanduser().resolve()
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(base) / APP_DIR_NAME
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / APP_DIR_NAME
+    return Path.home() / ".local" / "share" / APP_DIR_NAME
+
+
+@dataclass
+class ServiceInfo:
+    host: str
+    port: int
+    pid: int | None = None
+    token_required: bool = False
+    started_at: str = ""
+    version: str = ""
+
+    @property
+    def base_url(self) -> str:
+        host = self.host
+        if host in ("0.0.0.0", "::", ""):
+            host = "127.0.0.1"
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        return f"http://{host}:{self.port}"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "pid": self.pid,
+            "host": self.host,
+            "port": self.port,
+            "token_required": self.token_required,
+            "started_at": self.started_at,
+            "version": self.version,
+        }
+
+
+def service_path(root: Path) -> Path:
+    return root / SERVICE_FILE
+
+
+def pid_alive(pid: int | None) -> bool:
+    """判断进程是否存活（跨平台，不依赖 psutil）。"""
+    if not pid or pid <= 0:
+        return False
+    if sys.platform == "win32":
+        # Windows 下 os.kill(pid, 0) 会直接杀进程，必须用 OpenProcess 探测
+        try:
+            import ctypes
+
+            process_query_limited_information = 0x1000
+            handle = ctypes.windll.kernel32.OpenProcess(
+                process_query_limited_information, False, int(pid))
+            if not handle:
+                return False
+            ctypes.windll.kernel32.CloseHandle(handle)
+            return True
+        except Exception:  # noqa: BLE001 - 探测失败按"不存活"处理更安全
+            return False
+    try:
+        os.kill(int(pid), 0)
+    except (OSError, ProcessLookupError):
+        return False
+    return True
+
+
+def write_service(root: Path, info: ServiceInfo) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    path = service_path(root)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(info.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)  # 原子替换：避免 CLI 读到半个文件
+    return path
+
+
+def clear_service(root: Path) -> None:
+    try:
+        service_path(root).unlink()
+    except OSError:
+        pass
+
+
+def read_service(root: Path) -> ServiceInfo | None:
+    """读取服务信息；文件不存在或损坏都返回 None（不抛）。"""
+    path = service_path(root)
+    if not path.is_file():
+        return None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return ServiceInfo(
+            host=str(raw.get("host") or "127.0.0.1"),
+            port=int(raw.get("port") or 0),
+            pid=int(raw["pid"]) if raw.get("pid") is not None else None,
+            token_required=bool(raw.get("token_required")),
+            started_at=str(raw.get("started_at") or ""),
+            version=str(raw.get("version") or ""),
+        )
+    except (TypeError, ValueError):
+        return None
+
+
+def discover(
+    root: Path,
+    base_url: str | None = None,
+) -> tuple[ServiceInfo | None, str]:
+    """定位服务。
+
+    Returns:
+        (info, reason)：info 为 None 时 reason 说明原因，供 CLI 给出可执行建议。
+    """
+    if base_url:
+        # 显式 base_url：解析出 host/port，不走发现
+        from urllib.parse import urlparse
+
+        parsed = urlparse(base_url if "://" in base_url else f"http://{base_url}")
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        return ServiceInfo(host=host, port=port), ""
+
+    info = read_service(root)
+    if info is None:
+        return None, f"未找到服务描述文件 {service_path(root)}"
+    if info.port <= 0:
+        return None, "服务描述文件里没有有效端口"
+    if info.pid and not pid_alive(info.pid):
+        return None, f"服务进程 {info.pid} 已退出（service.json 陈旧）"
+    return info, ""
+
+
+def stale_cleanup(root: Path) -> bool:
+    """清掉指向已退出进程的 service.json，返回是否清理了。"""
+    info = read_service(root)
+    if info and info.pid and not pid_alive(info.pid):
+        clear_service(root)
+        return True
+    return False
+
+
+def now_iso() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z")
