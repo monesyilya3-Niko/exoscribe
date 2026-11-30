@@ -14,9 +14,9 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from gui import config, engine_adapter, migrate, text_access
-from gui.logging_setup import get_logger
-from gui.services import ServiceError, assert_asset_kind
+from . import config, engine_adapter, migrate, text_access
+from .logging_setup import get_logger
+from .services import ServiceError, assert_asset_kind
 
 _log = get_logger("writing_service")
 
@@ -242,7 +242,7 @@ def list_projects() -> list[dict[str, Any]]:
 
     meta_map = {}
     try:
-        from gui import db
+        from . import db
         rows = db.get_conn().execute(
             "SELECT project, platform, genre, target_words, summary FROM writing_projects_meta"
         ).fetchall()
@@ -332,7 +332,7 @@ def _build_project_context_section(
     sections: list[str] = []
     if project and isinstance(project, str) and project.strip() and project.strip() != "default":
         try:
-            from gui import writing_extra
+            from . import writing_extra
             outlines = writing_extra.list_outlines(project.strip())
             chars = writing_extra.list_characters(project.strip())
             if chars:
@@ -362,13 +362,13 @@ def _build_project_context_section(
 
 def list_project_chapters(project: str) -> list[dict[str, Any]]:
     """列出项目已保存章节。"""
-    from gui import writing_extra
+    from . import writing_extra
     return writing_extra.list_project_chapters(project)
 
 
 def get_project_chapter(project: str, chapter_no: int) -> dict[str, Any]:
     """读取项目指定章节正文。"""
-    from gui import writing_extra
+    from . import writing_extra
     return writing_extra.get_project_chapter(project, chapter_no)
 
 
@@ -570,7 +570,7 @@ def assemble(name: str, genre: str, skip_craft: bool = False) -> dict[str, Any]:
         except (json.JSONDecodeError, OSError) as exc:
             _log.warning(f"量化指标加载失败，注入提示将不含统计画像 {metrics_fp.name}: {exc}")
 
-    from gui import asset_index, db, services, state_store
+    from . import asset_index, db, services, state_store
 
     manifest_fp = config.CORPUS_DIR / "sampled" / name / "manifest.json"
     manifest: dict[str, Any] = {}
@@ -738,7 +738,7 @@ def _settings_defaults() -> dict[str, int]:
     """
     defaults = {"words": 2400, "target_score": 90, "max_attempts": 3}
     try:
-        from gui import system_service
+        from . import system_service
         saved = system_service._load_settings_file()
     except Exception:  # noqa: BLE001 - 设置不可读不应影响写作
         return defaults
@@ -980,7 +980,7 @@ def import_chapter(project: str, chapter_no: int, content: str,
 
     # 入库幂等：确保目录→快照→落盘→记账四步全在 _CHAPTER_WRITE_LOCK 内，防并发重复入库与 state.json 争用竞态；
     # 重复入库只记字数增量（改短则扣减），不重复累加章节数
-    from gui import writing_extra
+    from . import writing_extra
     with _CHAPTER_WRITE_LOCK:
         engine_adapter.ensure_novel_structure(str(novel_dir), novel_name or project)
         old_words = writing_extra.get_chapter_words(project, chapter_no)
@@ -1015,7 +1015,7 @@ def import_chapter(project: str, chapter_no: int, content: str,
 
 def _run_generate(task_id: str, voice_data: dict, system: str, req: dict) -> None:
     """后台线程：初稿 + 最多 2 轮改写循环。"""
-    from gui import sse
+    from . import sse
 
     project = req["project"]
     novel_dir = config.NOVEL_DIR / project
@@ -1131,7 +1131,7 @@ def _run_generate(task_id: str, voice_data: dict, system: str, req: dict) -> Non
             return
 
         # 取消与落盘必须原子决断：取消先拿到锁就丢弃，落盘先完成则取消按幂等处理。
-        from gui import writing_extra
+        from . import writing_extra
         cancelled = False
         with _CHAPTER_WRITE_LOCK, _WRITING_LOCK:
             if _mark_cancelled_locked(task_id):

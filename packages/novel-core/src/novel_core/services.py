@@ -16,9 +16,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from gui import asset_index, config, db, engine_adapter, state_store
-from gui.logging_setup import get_logger
-from gui.sse import broker
+from . import asset_index, config, db, engine_adapter, state_store
+from .logging_setup import get_logger
+from .sse import broker
 
 _log = get_logger("services")
 
@@ -314,7 +314,7 @@ def _load_book_from_disk(book_id: str, src_path: str) -> dict[str, Any]:
         # migrate CLI 在 books 表里存的是相对 ROOT 的路径（corpus/xxx.txt）。
         # 直接 Path(rel) 会相对当前工作目录解析，重启/淘汰后书就打不开了。
         try:
-            from gui import migrate as _migrate
+            from . import migrate as _migrate
             resolved = _migrate.resolve_rel_path(str(src_path))
             if resolved.exists():
                 src = resolved
@@ -382,7 +382,7 @@ def unique_corpus_path(name: str) -> Path:
 # 延迟到使用时取（text_access 反向 import 本模块的 ServiceError，模块级 import
 # 会成环）；_import_suffixes() 是唯一入口，不要在别处再写一份后缀集合。
 def _import_suffixes() -> frozenset[str]:
-    from gui import text_access
+    from . import text_access
     return text_access.TEXT_SUFFIXES
 _IMPORT_MAX_BYTES = 100 * 1024 * 1024
 # 拆书导入的对外措辞与状态码是既有契约（tests/test_deepwater_regressions.py 认它），
@@ -411,7 +411,7 @@ def _secure_read_text(path: str) -> str:
     Windows 没有 O_NOFOLLOW，退化为打开后 `islink` 尽力检查。
     拆书只收 `.txt`、上限 100MB，与正文打分（`.txt`/`.md`、8MB）不同。
     """
-    from gui import text_access
+    from . import text_access
 
     return text_access.read_text(
         path,
@@ -520,7 +520,7 @@ def import_book(path: str, batch_size: int | None = None) -> dict[str, Any]:
     # 与 /api/overview.total_books 都不变，看上去像导入没成功。
     # 失败只记日志：登记不上不该让导入本身失败（正文已在内存与状态文件里）。
     try:
-        from gui import migrate as _migrate
+        from . import migrate as _migrate
         with db.tx() as conn:
             _migrate._upsert_book(
                 conn, book_id, title, str(src), None, "idle")
@@ -1162,7 +1162,7 @@ def _sync_book_status(book_id: str, status: str) -> None:
     尽力而为：库不可用只记日志，不影响分析结果本身。
     """
     try:
-        from gui import migrate as _migrate
+        from . import migrate as _migrate
         book = _books_get(book_id)
         title = (book or {}).get("title") or book_id
         src = (book or {}).get("source_path")
@@ -1753,7 +1753,7 @@ def generate_book_reports(
     assembled_list: list[str] = []
     if should_assemble:
         if has_raw and (raw_dir / "pass1_structure.json").is_file():
-            from gui import writing_service
+            from . import writing_service
 
             asm_res = writing_service.assemble(bid, resolved_genre)
             assembled_list = list(asm_res.get("written") or [])
@@ -2436,7 +2436,7 @@ def _assemble_after_analysis(book_id: str, genre: str,
     if book and isinstance(book.get("metrics"), dict):
         metrics = book["metrics"]
 
-    from gui import migrate as _migrate
+    from . import migrate as _migrate
 
     # 2026-11-27：CLI（assemble.py）与 pipeline.py 组装后都会用 _clean_verbatim
     # 清洗模型照抄的原文台词，只有 GUI 这条路没做——而它是绝大多数用户实际走的。
@@ -2633,7 +2633,7 @@ def _generate_reports_inner(book_id: str, book: dict[str, Any]) -> None:
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, fp)
 
-    from gui import migrate as _migrate
+    from . import migrate as _migrate
 
     reports_dir.mkdir(parents=True, exist_ok=True)
     if book_md:
@@ -2683,12 +2683,12 @@ def _generate_reports_inner(book_id: str, book: dict[str, Any]) -> None:
 
 def generate_names(kind: str = "character", style: str = "xianxia",
                    gender: str = "all", count: int = 10) -> dict[str, Any]:
-    from gui import name_generator
+    from . import name_generator
     return name_generator.generate(kind=kind, style=style, gender=gender, count=count)
 
 
 def scan_poison(text: str) -> dict[str, Any]:
-    from gui import poison_checker
+    from . import poison_checker
     return poison_checker.check_poison(text)
 
 

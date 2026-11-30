@@ -11,9 +11,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-from gui import config, engine_adapter, migrate
-from gui.logging_setup import get_logger
-from gui.services import ServiceError
+from . import config, engine_adapter, migrate
+from .logging_setup import get_logger
+from .services import ServiceError
 
 _log = get_logger("advanced_service")
 
@@ -197,7 +197,7 @@ def batch_status() -> dict[str, Any]:
 
 def _resolve_asset_fp(raw_id_or_name: str, *, allow_kind_prefix: bool, label: str) -> tuple[str, Path]:
     """统一资产名/ID 校验与路径消解（拦截路径穿越、Windows 盘符注入 `D:foo` 与控制字符）。"""
-    from gui import text_access
+    from . import text_access
 
     if not isinstance(raw_id_or_name, str):
         raise ServiceError(f"非法{label}: {raw_id_or_name}", 400)
@@ -243,7 +243,7 @@ def update_asset(kind: str, asset_id: str, content: dict[str, Any]) -> dict[str,
     _atomic_write_asset(fp, content)
 
     migrate.sync_asset(fp)
-    from gui import asset_index
+    from . import asset_index
     asset_index.index.invalidate()
     engine_adapter.invalidate_genre_cache()
 
@@ -270,7 +270,7 @@ def delete_asset(kind: str, asset_id: str) -> dict[str, Any]:
     shutil.move(str(fp), str(dst))
 
     try:
-        from gui import db
+        from . import db
         if db._db_ready():
             with db.tx() as conn:
                 conn.execute(
@@ -280,7 +280,7 @@ def delete_asset(kind: str, asset_id: str) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         _log.warning("清理已删资产的 SQLite 索引行失败 %s: %s", name, exc)
 
-    from gui import asset_index
+    from . import asset_index
     asset_index.index.invalidate()
     engine_adapter.invalidate_genre_cache()
 
@@ -299,7 +299,7 @@ def create_asset(name: str, kind: str, content: dict[str, Any]) -> dict[str, Any
     errs, warns = engine_adapter.validate_asset_card(content, fp.name)
     _atomic_write_asset(fp, content)
     migrate.sync_asset(fp)
-    from gui import asset_index
+    from . import asset_index
     asset_index.index.invalidate()
     engine_adapter.invalidate_genre_cache()
 

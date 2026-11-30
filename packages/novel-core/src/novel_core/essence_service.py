@@ -19,9 +19,9 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import Any
 
-from gui import db
-from gui.logging_setup import get_logger
-from gui.services import ServiceError
+from . import db
+from .logging_setup import get_logger
+from .services import ServiceError
 
 _log = get_logger("essence_service")
 
@@ -904,7 +904,7 @@ def _require_project(project: str) -> str:
     writing_service._sanitize_project 同规则）。两者无循环依赖
     （writing_extra 不 import essence_service）。
     """
-    from gui import writing_extra
+    from . import writing_extra
     return writing_extra._require_project(project)
 
 

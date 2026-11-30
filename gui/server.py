@@ -707,113 +707,11 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _win_pid_is_alive(pid: int) -> bool | None:
-    """Windows 专用存活探测：``OpenProcess`` + ``GetExitCodeProcess``（仅 ctypes 标准库）。
-
-    相比 ``os.kill(pid, 0)`` 更可靠——实测本机（Windows + CPython 3.13）`os.kill`
-    会对**存活进程**误报 ``OSError[WinError 87]``（false negative，会误清活锁），
-    也会对**已退出但残留句柄的僵尸进程**误报「存活」（false positive，会永久阻塞启动）。
-    ``OpenProcess`` 能准确区分：
-
-    - 打开成功且退出码为 ``STILL_ACTIVE``(259) → 存活（True）；
-    - 打开成功但退出码非 259（含僵尸进程）→ 已退出（False）；
-    - 打开失败且 ``GetLastError == ERROR_ACCESS_DENIED``(5) → 无权限探测 → **保守
-      视为存活**（True），绝不误清他人仍在使用的锁；
-    - 打开失败其它错误（如 ``ERROR_INVALID_PARAMETER``(87) = 进程不存在）→ 已退出。
-
-    Args:
-        pid: 目标进程 id（正整数）。
-
-    Returns:
-        True/False 为判定结果；``None`` 表示 ctypes 探测不可用（调用方回退 ``os.kill``）。
-    """
-    try:
-        import ctypes
-        from ctypes import wintypes
-    except (ImportError, AttributeError):
-        return None
-
-    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-    STILL_ACTIVE = 259
-    ERROR_ACCESS_DENIED = 5
-
-    try:
-        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
-    except (AttributeError, OSError):
-        return None
-
-    # 显式声明签名：Win64 下 HANDLE 为指针宽度，默认 c_int 会截断句柄。
-    kernel32.OpenProcess.restype = wintypes.HANDLE
-    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    kernel32.GetExitCodeProcess.restype = wintypes.BOOL
-    kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-    kernel32.CloseHandle.restype = wintypes.BOOL
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-
-    ctypes.set_last_error(0)
-    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
-    if not handle:
-        err = ctypes.get_last_error()
-        return True if err == ERROR_ACCESS_DENIED else False
-    try:
-        code = wintypes.DWORD(0)
-        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
-            return None  # 查询失败 → 交回调用方回退。
-        return code.value == STILL_ACTIVE
-    finally:
-        kernel32.CloseHandle(handle)
-
-
-def _pid_is_alive(pid: int) -> bool:
-    """判断 pid 对应进程是否存活（跨平台，仅标准库）。
-
-    平台策略：
-
-    - **Windows**：以 ``_win_pid_is_alive``（``OpenProcess`` + ``GetExitCodeProcess``）
-      精确判定为准。实测 ``os.kill(pid, 0)`` 在本机对存活进程误报 ``OSError[87]``、
-      对僵尸进程误报存活，故 Windows 下不单独依赖它；ctypes 不可用时回退 ``os.kill``。
-    - **其它平台**：``os.kill(pid, 0)`` 无副作用探测，按异常区分：
-
-      - ``ProcessLookupError`` → 进程已退出 → False（stale）；
-      - ``PermissionError`` → 进程存在但无权限探测 → **保守视为存活**（True）；
-      - 其它 ``OSError`` → 视为已退出。
-
-    Args:
-        pid: 目标进程 id。
-
-    Returns:
-        True 表示存活，False 表示已退出（stale）。
-    """
-    if pid <= 0:
-        return False
-    if os.name == "nt":
-        probed = _win_pid_is_alive(pid)
-        if probed is not None:
-            return probed
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
-
-
-def _read_lock_pid(path: Path) -> int | None:
-    """读取锁文件内容并解析为 pid；文件缺失/为空/非数字/非正数一律返回 None。"""
-    try:
-        raw = path.read_text(encoding="ascii").strip()
-    except (OSError, UnicodeDecodeError):
-        return None
-    if not raw:
-        return None
-    try:
-        pid = int(raw)
-    except ValueError:
-        return None
-    return pid if pid > 0 else None
+# 进程/锁探测已收口到内核（novel_core.proc）：migrate 需要它，而 migrate
+# 属于内核、server 属于桌面壳——若不提出来，内核会反向依赖外壳（S2 硬约束）。
+# 这里保留原私有名，现有调用方与测试零改动。
+from novel_core.proc import pid_is_alive as _pid_is_alive  # noqa: E402
+from novel_core.proc import read_lock_pid as _read_lock_pid  # noqa: E402
 
 
 def ensure_curated_seed_once() -> dict[str, Any]:

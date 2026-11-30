@@ -8,9 +8,9 @@ import re
 from pathlib import Path
 from typing import Any
 
-from gui import engine_adapter, text_access
-from gui.logging_setup import get_logger
-from gui.services import ServiceError
+from . import engine_adapter, text_access
+from .logging_setup import get_logger
+from .services import ServiceError
 
 _log = get_logger("platform_service")
 
@@ -339,7 +339,7 @@ def diagnose_chapter(platform_id: str, chapter_text: str,
             actionable_fixes.append("前三句植入核心钩子或悬念（如危机、反常事件或倒计时），抓住前三秒阅读注意力")
 
     # 3. 对话密度分析
-    from gui import engine_adapter
+    from . import engine_adapter
     dialogue_chars = engine_adapter.dialogue_char_count(chapter_text)
     dialogue_ratio = round((dialogue_chars / char_count) * 100, 1) if char_count > 0 else 0
     if char_count > 500:

@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from gui.logging_setup import get_logger
+from .logging_setup import get_logger
 
 _log = get_logger("auto_backup")
 
@@ -26,7 +26,7 @@ def startup_backup() -> Path | None:
     global _last_backup_date
     with _backup_lock:
         try:
-            from gui import migrate  # 延迟导入：避免 import 环（migrate → db → config）
+            from . import migrate  # 延迟导入：避免 import 环（migrate → db → config）
             p = migrate.backup()
             _last_backup_date = time.strftime("%Y-%m-%d")
             if p is not None:

@@ -11,9 +11,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-from gui import config, engine_adapter
-from gui.logging_setup import get_logger
-from gui.services import ServiceError
+from . import config, engine_adapter
+from .logging_setup import get_logger
+from .services import ServiceError
 
 _log = get_logger("style_service")
 

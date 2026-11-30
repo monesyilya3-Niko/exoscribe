@@ -21,9 +21,9 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from gui import config, db, engine_adapter
-from gui.logging_setup import get_logger
-from gui.services import ServiceError
+from . import config, db, engine_adapter
+from .logging_setup import get_logger
+from .services import ServiceError
 
 _log = get_logger("writing_extra")
 
@@ -924,7 +924,7 @@ def _today_str() -> str:
 
 def _sanitize_project_base(project: str, *, allow_default: bool = False) -> str:
     """统一项目名安全校验（与 writing_service._sanitize_project 对齐，阻断盘符穿越与保留名）。"""
-    from gui import text_access
+    from . import text_access
 
     if not isinstance(project, str):
         raise ServiceError("project 必须为字符串", 400)

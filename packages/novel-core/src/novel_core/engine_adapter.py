@@ -17,8 +17,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from gui import config
-from gui.logging_setup import get_logger
+from . import config
+from .logging_setup import get_logger
 
 _log = get_logger("engine_adapter")
 
@@ -835,7 +835,7 @@ def _with_user_thresholds(genre_pack: dict | None) -> dict | None:
     优先级：题材包显式配置 > 用户设置 > 默认 75/60。
     题材包若已写 pass/warn，说明是针对该题材的专门标定，不应被全局值盖掉。
     """
-    from gui import system_service
+    from . import system_service
 
     try:
         saved = system_service._load_settings_file()

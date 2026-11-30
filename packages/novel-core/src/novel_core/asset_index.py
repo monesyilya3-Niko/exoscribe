@@ -27,8 +27,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from gui import config, db, migrate
-from gui.logging_setup import get_logger
+from . import config, db, migrate
+from .logging_setup import get_logger
 
 _log = get_logger("asset_index")
 
@@ -653,14 +653,14 @@ class AssetIndex:
             return out
         # 2026-11-04：与 text_access.TEXT_SUFFIXES 对齐（.txt + .md）。
         # 只扫 *.txt 会让上传的 .md 书稿在资产库里"消失"。
-        from gui import text_access as _ta
+        from . import text_access as _ta
         for fp in sorted(root.iterdir()):
             if fp.is_file() and fp.suffix.lower() in _ta.TEXT_SUFFIXES:
                 out.append(self._make_item("book", fp, root))
         return out
 
     def _model_configured(self) -> bool:
-        from gui import engine_adapter
+        from . import engine_adapter
         return engine_adapter.any_model_configured()
 
     @staticmethod
@@ -919,7 +919,7 @@ class AssetIndex:
           · 计数失败一律回退 0，绝不因此让整个概览接口失败
         """
         try:
-            from gui import builtin_sync
+            from . import builtin_sync
 
             src = builtin_sync.shipped_dir()
             if src is None:

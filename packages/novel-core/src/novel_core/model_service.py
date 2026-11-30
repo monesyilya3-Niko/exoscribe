@@ -9,8 +9,8 @@ import os
 import re
 from typing import Any
 
-from gui import engine_adapter
-from gui.services import ServiceError
+from . import engine_adapter
+from .services import ServiceError
 
 
 def _model_has_key(secrets: dict[str, Any], model_id: str, model: dict[str, Any]) -> bool:

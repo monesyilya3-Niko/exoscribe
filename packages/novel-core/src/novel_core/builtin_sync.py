@@ -40,8 +40,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from gui import __version__, config
-from gui.logging_setup import get_logger
+from . import __version__, config
+from .logging_setup import get_logger
 
 _log = get_logger(__name__)
 
@@ -205,7 +205,7 @@ def _reindex_copied(dst: Path, copied: list[str]) -> list[str]:
     """
     reindexed: list[str] = []
     try:
-        from gui import migrate
+        from . import migrate
     except Exception as exc:  # noqa: BLE001 — 索引失败不阻断同步。
         _log.warning("内置资产重索引跳过（migrate 不可用）: %s", exc)
         return reindexed
@@ -225,8 +225,8 @@ def _reindex_missing_in_db(dst: Path) -> list[str]:
     """检查并入库存在于磁盘但尚未在 SQLite assets 登记的资产（消除库与磁盘漂移）。"""
     reindexed: list[str] = []
     try:
-        from gui import db as _db
-        from gui import migrate
+        from . import db as _db
+        from . import migrate
         conn = _db.get_conn()
         existing_paths = {r[0] for r in conn.execute("SELECT path FROM assets").fetchall()}
         for p in dst.glob("*.json"):

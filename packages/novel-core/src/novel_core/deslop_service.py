@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from gui.services import ServiceError
+from .services import ServiceError
 
 # 1. 假大空/玄虚修辞模板
 HOLLOW_RHETORIC_PATTERNS = [

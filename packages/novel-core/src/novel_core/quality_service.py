@@ -14,9 +14,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from gui import config, engine_adapter
-from gui.logging_setup import get_logger
-from gui.services import ServiceError, assert_asset_kind
+from . import config, engine_adapter
+from .logging_setup import get_logger
+from .services import ServiceError, assert_asset_kind
 
 _log = get_logger("quality_service")
 
@@ -673,7 +673,7 @@ def _run_qc_task(task_id: str, chapter_dir: str, voice_path: str | None,
                  external_copy: str | None = None,
                  nd_external_copy: str | None = None) -> None:
     """后台线程：跑 qc 并落盘报告。"""
-    from gui import sse
+    from . import sse
 
     try:
         sse.broker.publish({"task_type": "quality", "task_id": task_id, "phase": "running"})

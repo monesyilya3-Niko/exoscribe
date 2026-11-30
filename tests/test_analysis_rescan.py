@@ -29,8 +29,10 @@ class TestRescanLoopExists(unittest.TestCase):
                              "重扫上限过大可能让线程长时间卡住")
 
     def test_loop_contains_pending_rescan(self):
+        from gui import services
         """源码层面确认主循环里真的检查了 pending。"""
-        src = (ROOT / "gui" / "services.py").read_text(encoding="utf-8")
+        # 跟随模块 __file__：services 已迁入 novel-core（S2），写死路径会失效
+        src = Path(services.__file__).read_text(encoding="utf-8")
         start = src.find("_rescan_rounds = 0")
         self.assertGreater(start, 0, "主循环缺少重扫轮次计数")
         # 窗口需覆盖整个主循环；2026-11-23 加入 pass5 尽力而为分支后代码变长。
@@ -41,8 +43,10 @@ class TestRescanLoopExists(unittest.TestCase):
                       "重扫缺少上限保护")
 
     def test_rescan_respects_stop_flag(self):
+        from gui import services
         """停止标志置位时不得继续重扫。"""
-        src = (ROOT / "gui" / "services.py").read_text(encoding="utf-8")
+        # 跟随模块 __file__：services 已迁入 novel-core（S2），写死路径会失效
+        src = Path(services.__file__).read_text(encoding="utf-8")
         start = src.find("_rescan_rounds = 0")
         tail = src[start:start + 4000]
         self.assertIn("stop_flag", tail,

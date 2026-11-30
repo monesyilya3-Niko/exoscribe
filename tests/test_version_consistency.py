@@ -126,7 +126,7 @@ class TestVersionConsistency(unittest.TestCase):
         from gui import __version__, admin
         self.assertEqual(admin.VERSION, __version__,
                          "管理后台版本号应与 gui/__init__.py::__version__ 一致")
-        text = (ROOT / "gui" / "admin.py").read_text(encoding="utf-8")
+        text = Path(admin.__file__).read_text(encoding='utf-8')
         self.assertNotRegex(
             text, r'^VERSION\s*=\s*"', "不得再硬编码 VERSION 字面量")
         self.assertIn("__version__", text, "应引用 gui.__version__ 单一真相源")

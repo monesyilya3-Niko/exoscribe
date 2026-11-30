@@ -53,7 +53,8 @@ class TestAdminAssetKindOptions(unittest.TestCase):
         fe = [k.strip().strip("'\"") for k in m.group(1).replace("\n", " ").split(",")]
         fe = [k for k in fe if k]
 
-        src = (root / "gui/asset_index.py").read_text(encoding="utf-8")
+        from gui import asset_index as _ai
+        src = _P(_ai.__file__).read_text(encoding='utf-8')
         start = src.index("ASSET_KINDS = (")
         depth = 0
         end = start

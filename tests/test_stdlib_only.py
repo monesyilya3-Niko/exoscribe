@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 # 运行时源码范围（相对 ROOT）。新增顶层目录时在此登记。
-RUNTIME_DIRS = ("scripts", "gui")
+RUNTIME_DIRS = ("scripts", "gui", "packages/novel-core/src")
 
 # 铁律三豁免：前端工具链与构建产物。
 EXEMPT_PREFIXES = ("gui/web/",)
@@ -73,7 +73,18 @@ def _is_local_repo_module(mod: str) -> bool:
         (ROOT / mod).is_dir()
         or (ROOT / f"{mod}.py").is_file()
         or (ROOT / "scripts" / f"{mod}.py").is_file()  # scripts/ 兄弟模块互引合法
+        # 双产品线拆分后内核位于 packages/<pkg>/src/<mod>（S2），
+        # 不认这一层会把自家包误判成第三方。
+        or any((ROOT / "packages" / pkg / "src" / mod).is_dir()
+               for pkg in _package_dirs())
     )
+
+
+def _package_dirs() -> list[str]:
+    base = ROOT / "packages"
+    if not base.is_dir():
+        return []
+    return [p.name for p in base.iterdir() if p.is_dir()]
 
 
 class StdlibOnlyGuard(unittest.TestCase):

@@ -11,7 +11,7 @@ from __future__ import annotations
 import random
 from typing import Any
 
-from gui.services import ServiceError
+from .services import ServiceError
 
 ALLOWED_GENDERS = ("male", "female", "neutral", "all")
 

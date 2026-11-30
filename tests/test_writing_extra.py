@@ -17,9 +17,9 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_TESTS_DIR))
 import _isolation  # noqa: E402
+from gui.services import ServiceError  # noqa: E402
 
 from gui import db, writing_extra  # noqa: E402
-from gui.services import ServiceError  # noqa: E402
 
 PROJ = "测试项目"
 
@@ -296,8 +296,11 @@ class WritingStatsHookIsolationTest(unittest.TestCase):
 
     def test_all_record_words_calls_are_guarded(self):
         import ast
-        src = (Path(__file__).resolve().parent.parent
-               / "gui" / "writing_service.py").read_text(encoding="utf-8")
+
+        # 跟随模块 __file__：writing_service 已迁入 novel-core（S2）
+        from gui import writing_service as _ws
+
+        src = Path(_ws.__file__).read_text(encoding="utf-8")
         tree = ast.parse(src)
 
         calls = []  # (lineno, 是否在 Try 内)

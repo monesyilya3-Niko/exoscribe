@@ -9,9 +9,9 @@ import os
 from pathlib import Path
 from typing import Any
 
-from gui import config, engine_adapter, text_access
-from gui.logging_setup import get_logger
-from gui.services import ServiceError
+from . import config, engine_adapter, text_access
+from .logging_setup import get_logger
+from .services import ServiceError
 
 _log = get_logger("system_service")
 
@@ -87,7 +87,7 @@ def _backup_summary() -> dict[str, Any]:
     覆盖数据库是不可逆操作，误点代价太大，交给用户显式执行命令更稳妥。
     """
     try:
-        from gui import migrate as _migrate
+        from . import migrate as _migrate
 
         root = config.STATE_ROOT
         items: list[dict[str, Any]] = []

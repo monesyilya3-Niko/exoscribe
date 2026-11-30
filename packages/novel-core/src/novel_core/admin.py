@@ -25,7 +25,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from gui.logging_setup import get_logger
+from .logging_setup import get_logger
 
 _log = get_logger("admin")
 
@@ -42,9 +42,9 @@ from typing import Any
 # gui/__init__.py::__version__（当前 1.3.1）。管理后台仪表盘因此一直显示
 # 落后好几个版本的版本号，用户拿它去查问题/报 bug 会指错方向。
 # 改为直接引用单一真相源，不再维护第二份。
-from gui import __version__ as VERSION
-from gui import config
-from gui.services import ServiceError
+from . import __version__ as VERSION
+from . import config
+from .services import ServiceError
 
 ADMIN_FILE_NAME = "admin.json"
 AUDIT_FILE_NAME = "admin_audit.jsonl"
@@ -607,7 +607,7 @@ def get_dashboard() -> dict[str, Any]:
     """
     import sys
 
-    from gui import asset_index, services, state_store  # 延迟导入，避免循环依赖
+    from . import asset_index, services, state_store  # 延迟导入，避免循环依赖
 
     books = state_store.list_books_summary()
     try:
@@ -747,7 +747,7 @@ def _delete_book_locked(book_id: str, username: str, ip: str) -> dict[str, Any]:
       原因与清理方式（手动删除对应路径即可；再次调用本接口会 404，
       因为状态文件已删——这是有意的，避免把“残留文件”误认作“书还在”）。
     """
-    from gui import services  # 延迟导入，避免循环依赖
+    from . import services  # 延迟导入，避免循环依赖
 
     # 1) 读状态拿 source_path（先读后删）。
     state = None
@@ -776,7 +776,7 @@ def _delete_book_locked(book_id: str, username: str, ip: str) -> dict[str, Any]:
     # 2) SQLite 先删（事务：异常整体回滚并转为 500，文件原样不动）。
     db_removed = 0
     try:
-        from gui import db
+        from . import db
         if db._db_ready():
             with db.tx() as conn:
                 # 2026-10-12 审计修复 D5：补上 essence_* 四表。
@@ -865,7 +865,7 @@ def _delete_book_locked(book_id: str, username: str, ip: str) -> dict[str, Any]:
     with services._books_lock:
         services._BOOKS.pop(book_id, None)
     try:
-        from gui import asset_index
+        from . import asset_index
         asset_index.index.invalidate()
     except Exception as exc:  # noqa: BLE001
         # 索引失效不是致命错，但不留痕会让人误以为资产已刷新

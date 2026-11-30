@@ -160,8 +160,15 @@ class TestCoreBoundaries(unittest.TestCase):
         self.assertEqual(offenders, [], f"内核反向依赖了外壳：{offenders}")
 
     def test_core_is_stdlib_only(self):
-        """内核零第三方依赖（延续项目铁律）。"""
-        allowed = set(sys.stdlib_module_names) | {"novel_core"}
+        """内核零第三方依赖（延续项目铁律）。
+
+        例外仅限**本仓自有模块**：``scripts/`` 下的项目代码（engine_adapter 通过
+        sys.path 以扁平名 import 它们，这是既有设计），以及包内相对导入。
+        """
+        scripts_dir = ROOT / "scripts"
+        local_scripts = ({p.stem for p in scripts_dir.glob("*.py")}
+                         if scripts_dir.is_dir() else set())
+        allowed = set(sys.stdlib_module_names) | {"novel_core", "scripts"} | local_scripts
         offenders: list[str] = []
         for path in self._iter_core_files():
             tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -181,14 +188,22 @@ class TestCoreBoundaries(unittest.TestCase):
                          f"内核引入了第三方依赖：{sorted(set(offenders))}")
 
     def test_gui_init_declares_all_migrated_modules(self):
-        """gui/__init__ 的别名表必须覆盖所有已搬迁模块（漏一个就两份状态）。"""
+        """别名表必须覆盖所有已搬迁模块（漏一个就两份状态）。
+
+        例外：gui/ 下存在**物理兼容层**的模块（如 ``gui/migrate.py``——
+        它是 ``python -m gui.migrate`` 的入口，自带「导入即替换为内核模块」
+        逻辑）。这类模块自己保证同一性，不必进别名表。
+        """
         init_src = (ROOT / "gui" / "__init__.py").read_text(encoding="utf-8")
         match = re.search(r"_CORE_MODULES[^=]*=\s*\((.*?)\)", init_src, re.S)
         self.assertIsNotNone(match, "gui/__init__.py 不再声明 _CORE_MODULES")
         declared = set(re.findall(r"\"([a-z_]+)\"", match.group(1)))
         on_disk = {p.stem for p in CORE_SRC.glob("*.py") if p.stem != "__init__"}
-        self.assertEqual(declared, on_disk,
-                         f"别名表与磁盘上的内核模块不一致：缺 {on_disk - declared}")
+        shims = {name for name in on_disk if (ROOT / "gui" / f"{name}.py").is_file()}
+        self.assertEqual(
+            declared, on_disk - shims,
+            f"别名表与磁盘上的内核模块不一致：缺 {on_disk - shims - declared}，"
+            f"多 {declared - (on_disk - shims)}")
 
 
 if __name__ == "__main__":

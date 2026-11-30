@@ -36,7 +36,7 @@ import os
 import stat
 from pathlib import Path
 
-from gui.services import ServiceError
+from .services import ServiceError
 
 #: 允许读取的正文扩展名（小写）。
 TEXT_SUFFIXES: frozenset[str] = frozenset({".txt", ".md"})
