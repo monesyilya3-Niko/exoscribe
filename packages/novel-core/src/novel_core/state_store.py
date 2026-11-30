@@ -16,8 +16,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from gui import config, db
-from gui.logging_setup import get_logger
+from . import config, db
+from .logging_setup import get_logger
 
 # 原子写临时文件的唯一后缀计数器（见 _save_state_json 注释：CONC-01）。
 # 用锁保护自增，保证同一进程内序号不重复；pid/tid 已能跨进程跨线程区分。

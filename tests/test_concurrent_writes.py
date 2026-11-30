@@ -170,7 +170,9 @@ class StateFileConcurrentWriteTest(unittest.TestCase):
         固定名 ``<path>.tmp`` 在跨进程写同一文件时会互相窃取；唯一名
         （含 pid/tid/序号）不会。用源码断言锁定该规则。
         """
-        src_text = (_ROOT / "gui" / "state_store.py").read_text(encoding="utf-8")
+        from gui import state_store as _ss
+
+        src_text = Path(_ss.__file__).read_text(encoding="utf-8")
         self.assertIn("os.getpid()", src_text,
                       "tmp 名缺少 pid 段——跨进程写会互相窃取临时文件")
         self.assertIn("threading.get_ident()", src_text, "tmp 名缺少线程 id 段")

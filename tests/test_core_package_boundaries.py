@@ -29,9 +29,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 CORE_SRC = ROOT / "packages" / "novel-core" / "src" / "novel_core"
+# 两个包都必须能独立 import：不能依赖「先 import gui 才把 core 加进 sys.path」，
+# 否则 ruff 把方法内 import 按字母序重排（novel_core 在 gui 前）就会直接炸。
+CORE_PKG_ROOT = CORE_SRC.parent
+if str(CORE_PKG_ROOT) not in sys.path:
+    sys.path.insert(0, str(CORE_PKG_ROOT))
 
 #: 已迁入内核的模块
-MIGRATED = ("config", "logging_setup", "db")
+MIGRATED = ("config", "logging_setup", "db", "poison_checker", "sse", "state_store")
 
 
 class TestCoreAliasIdentity(unittest.TestCase):

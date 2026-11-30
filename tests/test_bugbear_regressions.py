@@ -97,9 +97,12 @@ class TestLaunchCheckHasNoParallelLists(unittest.TestCase):
         buf = io.StringIO()
         with redirect_stdout(buf):
             launch.run_check()
-        lines = [ln for ln in buf.getvalue().splitlines() if ln.startswith("[check] import gui.")]
+        # 前缀可能是 gui. 或 novel_core.（模块随双产品线拆分迁入内核），
+        # 这里只认「自检是否逐个模块打印了一行」，不认包名前缀。
+        lines = [ln for ln in buf.getvalue().splitlines()
+                 if ln.startswith("[check] import ")]
         self.assertEqual(len(lines), 6, f"自检应覆盖 6 个后端模块: {lines}")
-        names = {re.search(r"import gui\.(\w+)", ln).group(1) for ln in lines}
+        names = {re.search(r"import [\w.]+\.(\w+)", ln).group(1) for ln in lines}
         self.assertEqual(
             names,
             {"engine_adapter", "router", "server", "services", "sse", "state_store"},

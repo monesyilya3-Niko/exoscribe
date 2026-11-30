@@ -28,6 +28,10 @@ _CORE_MODULES: tuple[str, ...] = (
     "config",
     "logging_setup",
     "db",
+    # 第二批：边界干净的纯模块（无 gui 依赖 / 只依赖上面三个）
+    "poison_checker",
+    "sse",
+    "state_store",
 )
 
 
