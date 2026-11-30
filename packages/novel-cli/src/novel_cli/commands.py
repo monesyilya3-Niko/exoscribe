@@ -36,19 +36,54 @@ class CommandError(Exception):
         self.hint = hint
 
 
+def _is_repo_root(path: Path) -> bool:
+    """项目根标志：三个包 + scripts 都在（双产品线拆分后的真实布局）。"""
+    return (
+        (path / "packages" / "novel-desktop" / "src" / "novel_desktop").is_dir()
+        and (path / "scripts").is_dir()
+    ) or (path / "gui" / "launch.py").is_file()
+
+
 def find_repo_root(start: Path | None = None) -> Path | None:
-    """向上找项目根（以 gui/launch.py 为标志）。安装成独立包时不适用。"""
+    """向上找项目根。开发态用；安装成独立包时应设 NOVEL_LAB_HOME。"""
     env = os.environ.get("NOVEL_LAB_HOME")
-    if env and (Path(env) / "gui" / "launch.py").is_file():
+    if env and _is_repo_root(Path(env)):
         return Path(env).resolve()
     here = (start or Path(__file__)).resolve()
     for parent in [here, *here.parents]:
-        if (parent / "gui" / "launch.py").is_file():
+        if _is_repo_root(parent):
             return parent
     cwd = Path.cwd()
     for parent in [cwd, *cwd.parents]:
-        if (parent / "gui" / "launch.py").is_file():
+        if _is_repo_root(parent):
             return parent
+    return None
+
+
+def _desktop_launch_args(repo: Path | None) -> list[str] | None:
+    """优先用桌面壳自己的入口（novel_desktop），退回家文件包（gui）。
+
+    2026-11-30（S3a 后）：``gui.launch`` 只是兼容层；Agent 端不该依赖桥接层，
+    否则「三包」形同虚设。但保留回退——老部署目录里可能没有 packages/。
+
+    判定基于**磁盘布局**而非本进程可导入性：子进程有独立 PYTHONPATH，
+    父进程能不能 import 不代表子进程能。
+    """
+    if repo is not None and (
+            repo / "packages" / "novel-desktop" / "src" / "novel_desktop" / "launch.py").is_file():
+        return [sys.executable, "-m", "novel_desktop.launch"]
+    if repo is not None and (repo / "gui" / "launch.py").is_file():
+        return [sys.executable, "-m", "gui.launch"]
+    # 已安装场景：包在 site-packages 里，直接按模块名调用
+    try:
+        import importlib.util
+
+        if importlib.util.find_spec("novel_desktop") is not None:
+            return [sys.executable, "-m", "novel_desktop.launch"]
+        if importlib.util.find_spec("gui") is not None:
+            return [sys.executable, "-m", "gui.launch"]
+    except (ImportError, ModuleNotFoundError, ValueError):
+        pass
     return None
 
 
@@ -165,7 +200,7 @@ def cmd_doctor(args, root: Path) -> tuple[Any, dict[str, Any]]:
 
     add("python", sys.version_info >= (3, 10), f"{sys.version.split()[0]}")
     repo = find_repo_root()
-    add("repo_root", repo is not None, str(repo) if repo else "未找到 gui/launch.py")
+    add("repo_root", repo is not None, str(repo) if repo else "未找到项目根")
     add("data_dir", root.is_dir(), str(root))
     add("index_db", (root / "index.db").is_file(), str(root / "index.db"))
     info = read_service(root)
@@ -188,7 +223,7 @@ def cmd_serve(args, root: Path) -> tuple[Any, dict[str, Any]]:
     repo = find_repo_root()
     if repo is None:
         raise CommandError(
-            "找不到项目根目录（gui/launch.py）",
+            "找不到项目根目录（packages/novel-desktop 或 gui/launch.py）",
             kind="runtime", exit_code=1,
             hint="用 NOVEL_LAB_HOME 指向 novel-lab 源码目录。")
 
@@ -207,8 +242,21 @@ def cmd_serve(args, root: Path) -> tuple[Any, dict[str, Any]]:
     env["XUAN_DATA_DIR"] = str(root)
     env["NOVEL_LAB_DATA_DIR"] = str(root)
     env["PYTHONIOENCODING"] = "utf-8"
-    cmd = [sys.executable, "-m", "gui.launch", "--server", "--no-browser",
-           "--port", str(port)]
+    # 三包路径：以源码运行时桌面壳与内核都不在默认 sys.path 上
+    extra_paths = [
+        repo / "packages" / "novel-core" / "src",
+        repo / "packages" / "novel-desktop" / "src",
+    ]
+    existing_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(p) for p in extra_paths if p.is_dir()] + ([existing_pp] if existing_pp else []))
+    launcher = _desktop_launch_args(repo)
+    if launcher is None:
+        raise CommandError(
+            "找不到可用的服务入口（novel_desktop / gui）",
+            kind="runtime", exit_code=1,
+            hint="用 NOVEL_LAB_HOME 指向 novel-lab 源码目录，或安装 novel-desktop 包。")
+    cmd = [*launcher, "--server", "--no-browser", "--port", str(port)]
     if token:
         env["NOVEL_LAB_TOKEN"] = token
 
