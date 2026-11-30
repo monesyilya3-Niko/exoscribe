@@ -111,11 +111,38 @@ CLI 对 Agent 的输出再包一层，保证**成功与失败同构、可直接 
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| **S1** | `packages/novel-cli` 落地：服务发现 + JSON 信封 + 退出码 + 具名命令 + `api` 逃生口 + `serve` | ✅ 本轮完成 |
-| **S2** | `packages/novel-core` 抽出：把 `gui/` 拆成内核与服务两块，`gui` 保留为兼容别名 | 待办 |
-| **S3** | `packages/novel-desktop` 归位：HTTP 服务 + `gui/web` 前端移入 | 待办 |
+| **S1** | `packages/novel-cli` 落地：服务发现 + JSON 信封 + 退出码 + 具名命令 + `api` 逃生口 + `serve` | ✅ 完成 |
+| **S2** | `packages/novel-core` 抽出：27 个模块（config/db/logging/migrations + 服务层整簇），`gui` 保留为兼容别名 | ✅ 完成 |
+| **S3a** | `packages/novel-desktop` 落地：`server` / `router` / `launch` 迁入，`gui/` 保留物理兼容层 | ✅ 完成 |
+| **S3b** | `gui/web`（前端源码 + dist）迁入 `novel-desktop`，同步 vite/npm/dist 路径 | 待办 |
 | **S4** | 桌面端 GUI 内的"Agent 接入"面板：显示服务地址、token、可一键复制的命令 | 待办 |
 | **S5** | 清理：`gui` 兼容别名退役，文档与 CI 切到新包名 | 待办 |
+
+### 当前结构（S3a 后）
+
+```
+novel-lab/
+├─ packages/
+│  ├─ novel-core/src/novel_core/        27 个模块  内核（零依赖）
+│  ├─ novel-desktop/src/novel_desktop/   4 个模块  桌面壳（依赖 core）
+│  └─ novel-cli/src/novel_cli/           6 个模块  Agent 端（纯 HTTP 客户端）
+├─ gui/                                 桥接层 + 前端静态资源（gui/web）
+│  ├─ __init__.py                       别名桥（26 个内核模块）
+│  ├─ server.py / router.py / launch.py 物理兼容层（旧命令入口）
+│  └─ web/                              前端源码 + 已提交的 dist
+└─ tests/
+```
+
+### 可验证的边界（由测试守死）
+
+| 守卫 | 位置 |
+|---|---|
+| 别名后 `gui.X is novel_core.X`（不是两份模块） | `test_core_package_boundaries.py` |
+| 别名后 `gui.X is novel_desktop.X` + ROUTES 只有一份 | `test_desktop_package_boundaries.py` |
+| 内核不得 import 桌面壳/终端端；桌面壳不得 import 终端端 | 上述两个文件 |
+| 三包 pyproject 的依赖方向、console script、版本一致 | `test_package_metadata.py` |
+| 内核/桌面壳零第三方依赖 | `test_stdlib_only.py`、两个 boundaries 文件 |
+
 
 S2/S3 是纯搬运，必须**零行为变化**：每一步都以「全量测试通过 + 冒烟通过」为验收。
 

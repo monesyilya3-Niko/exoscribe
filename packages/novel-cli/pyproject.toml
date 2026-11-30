@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "novel-cli"
-version = "0.1.0"
+version = "1.3.1"
 description = "暮冬念春 · Agent 终端接口（JSON 优先，供 AI Agent 调用）"
 requires-python = ">=3.10"
 # 内核零第三方依赖：CLI 同样只用标准库（urllib/json/argparse）

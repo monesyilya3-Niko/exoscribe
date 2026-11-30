@@ -14,9 +14,9 @@ import webbrowser
 
 
 def _ensure_sys_path() -> None:
-    """确保项目根目录在 sys.path 上，使 ``from gui import ...`` 可解析。
+    """确保项目根目录在 sys.path 上，使内核与桌面端模块可解析。
 
-    必须最先调用（在任何 ``from gui import`` 之前），否则 ``python gui/launch.py``
+    必须最先调用（在任何 ``from novel_core import`` 之前），否则直接执行本文件时
     直接执行时 sys.path 里只有 ``gui/`` 而没有项目根目录。
     """
 
