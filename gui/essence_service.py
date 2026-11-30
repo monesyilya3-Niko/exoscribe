@@ -908,6 +908,42 @@ def _require_project(project: str) -> str:
     return writing_extra._require_project(project)
 
 
+#: 反哺目标的中文名（错误提示用）。
+_ADOPT_TARGET_LABELS = {"outline": "大纲", "character": "人物卡", "note": "灵感便签"}
+
+#: 各类精华资产**语义上**能转成什么（2026-11-29 补校验）。
+#: 起因：实测把 trope（高潮爆点模型）转成「人物卡」，会生成一个名为
+#: 《书》高潮爆点与爽点波峰模型 的"角色"——语义完全错误的脏记录。
+#: 前端本来按 category 给了合理默认值，但对话框允许用户改选，后端此前不做任何校验。
+#: 未列出的类别不限制（保持向后兼容）。
+_ALLOWED_ADOPT_TARGETS: dict[str, tuple[str, ...]] = {
+    "persona": ("character", "outline", "note"),
+    "character": ("character", "outline", "note"),
+    "opening": ("outline", "note"),
+    "outline": ("outline", "note"),
+    "structure": ("outline", "note"),
+    "trope": ("outline", "note"),
+    "style": ("note",),
+    "commercial": ("note",),
+    "genre_pack": ("note",),
+    "prose_card": ("note",),
+    "distilled": ("note",),
+}
+
+
+def _assert_adopt_target(category: str, target_kind: str) -> None:
+    """校验「这类资产能不能转成这个目标」，不行就给出可选清单。"""
+    allowed = _ALLOWED_ADOPT_TARGETS.get(category or "")
+    if allowed is None or target_kind in allowed:
+        return
+    readable = "、".join(_ADOPT_TARGET_LABELS[t] for t in allowed)
+    raise ServiceError(
+        f"「{category}」类资产不能转入{_ADOPT_TARGET_LABELS.get(target_kind, target_kind)}"
+        f"（语义不匹配，会生成无意义记录）。可选：{readable}",
+        400,
+    )
+
+
 def adopt_asset_to_project(
     asset_id: int,
     project: str,
@@ -916,12 +952,23 @@ def adopt_asset_to_project(
     """将提炼出的精华资产一键转入项目写作工坊（大纲 / 人物卡 / 灵感便签）。"""
     # D17：与写入侧同规则校验（拦 default / 路径穿越 / 控制字符）。
     project = _require_project(project)
+    # 未知目标一律拒绝：旧实现会把任何非 outline/character 的取值静默落到
+    # note 分支（末尾 else），调用方以为转成了大纲却得到便签。
+    target_kind = (target_kind or "").strip().lower()
+    if target_kind not in _ADOPT_TARGET_LABELS:
+        raise ServiceError(
+            f"未知的反哺目标: {target_kind!r}，可选："
+            + "、".join(_ADOPT_TARGET_LABELS[k] for k in _ADOPT_TARGET_LABELS),
+            400,
+        )
 
     asset_row = db.get_conn().execute("SELECT * FROM essence_assets WHERE id = ?", (asset_id,)).fetchone()
     if not asset_row:
         raise ServiceError(f"未找到待转入资产: {asset_id}", 404)
 
     asset = dict(asset_row)
+    # 语义校验：trope/style 之类不能转成人物卡（会生成脏记录）
+    _assert_adopt_target(asset.get("category") or "", target_kind)
     now = _now_iso()
 
     with db.tx() as conn:

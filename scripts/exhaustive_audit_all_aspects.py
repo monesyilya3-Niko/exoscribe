@@ -202,12 +202,29 @@ def audit_blindspot_d_feed_into_writing_workshop(
     test_proj = "test_audit_isolation_project"
     success_steps = 0
 
+    def _asset_for(categories: tuple[str, ...]) -> int:
+        """按语义挑一张该类资产（2026-11-29 起反哺有类别校验）。
+
+        旧实现拿同一张卡（多为 opening）去反哺大纲/人物/便签三处，
+        等于在验证「把开篇解构当人物卡」这种本就不该允许的路径。
+        现在每个目标挑语义匹配的资产；没有就退回样本卡（让校验去报错，
+        由审计如实反映）。
+        """
+        ph = ",".join("?" for _ in categories)
+        row = conn.execute(
+            f"SELECT id FROM essence_assets WHERE category IN ({ph}) LIMIT 1",
+            categories,
+        ).fetchone()
+        return row["id"] if row else a_id
+
     orig_get_conn = db.get_conn
     try:
         db.get_conn = lambda: conn
         # 1. 测试反哺至写作大纲 (outline)
         try:
-            r_out = essence_service.adopt_asset_to_project(asset_id=a_id, project=test_proj, target_kind="outline")
+            r_out = essence_service.adopt_asset_to_project(
+                asset_id=_asset_for(("outline", "opening", "structure")),
+                project=test_proj, target_kind="outline")
             if r_out.get("adopted") and r_out.get("adopted_id"):
                 success_steps += 1
                 if not quiet:
@@ -218,7 +235,9 @@ def audit_blindspot_d_feed_into_writing_workshop(
 
         # 2. 测试反哺至人物卡原型 (character)
         try:
-            r_char = essence_service.adopt_asset_to_project(asset_id=a_id, project=test_proj, target_kind="character")
+            r_char = essence_service.adopt_asset_to_project(
+                asset_id=_asset_for(("persona", "character")),
+                project=test_proj, target_kind="character")
             if r_char.get("adopted") and r_char.get("adopted_id"):
                 success_steps += 1
                 if not quiet:
@@ -229,7 +248,9 @@ def audit_blindspot_d_feed_into_writing_workshop(
 
         # 3. 测试反哺至灵感便签 (note)
         try:
-            r_note = essence_service.adopt_asset_to_project(asset_id=a_id, project=test_proj, target_kind="note")
+            r_note = essence_service.adopt_asset_to_project(
+                asset_id=_asset_for(("style", "trope", "opening", "outline", "persona")),
+                project=test_proj, target_kind="note")
             if r_note.get("adopted") and r_note.get("adopted_id"):
                 success_steps += 1
                 if not quiet:
