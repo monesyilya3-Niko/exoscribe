@@ -1193,6 +1193,14 @@ def _h_royalroad_format(_params: dict[str, Any], body: dict[str, Any]) -> dict[s
         raise ServiceError("author_note_foot 必须为字符串", 400)
     if wrap is not None and not isinstance(wrap, (bool, int, str)):
         raise ServiceError("wrap_stat_boxes 必须为布尔值", 400)
+    # 2026-12-01：空正文原先**静默返回 200 + 空 formatted**。调用方把字段名
+    # 写成 content（本接口认 text）时，拿到的是一个"成功"的空文稿，最坏会
+    # 直接贴给编辑。与 /platform/format 保持同一口径：空正文一律 400。
+    if not text.strip():
+        raise ServiceError(
+            "text 不能为空（正文请放 text 字段；author_note_head/foot 只放作者的话）",
+            400,
+        )
     return ok({
         "formatted": platform_service.format_royalroad_chapter(
             title, text, head, foot, wrap_stat_boxes=bool(wrap)

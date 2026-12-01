@@ -672,6 +672,73 @@ _STAT_BOX_ASCII_RE = re.compile(
     re.DOTALL,
 )
 
+#: 边框/内容行的字符集合（ASCII 与 Unicode 方框字符）。
+_BOX_BORDER_CHARS = frozenset("-+─═│|║╔╗╚╝┌┐└┘├┤┬┴┼ ═╪")
+_TOP_BORDER_STARTS = frozenset("+┌╔")
+_ROW_STARTS = frozenset("|│║")
+
+
+def _is_box_border(line: str) -> bool:
+    """该行是否是方框边框（顶边 / 分隔线 / 底边）。"""
+    s = line.strip()
+    if len(s) < 3 or s[0] not in _TOP_BORDER_STARTS | {"├", "╠", "└", "╚"}:
+        return False
+    if not any(ch in "-─═" for ch in s):
+        return False
+    return all(ch in _BOX_BORDER_CHARS for ch in s)
+
+
+def _is_box_row(line: str) -> bool:
+    """该行是否是方框内容行（``| ... |`` / ``│ ... │``）。"""
+    s = line.strip()
+    return len(s) >= 2 and s[0] in _ROW_STARTS and s[-1] in _ROW_STARTS
+
+
+def _iter_ascii_boxes(text: str):
+    """逐行扫描 ASCII / Unicode 方框，返回 (start, end, body_lines)。
+
+    2026-12-01 实测缺陷：原实现用单条正则
+    ``^[+┌][-+─═]+[+┐]\\n(.*?)\\n[+└]...`` 匹配。收尾字符类里含 ``+``，
+    于是**任意一条 ``+---+`` 分隔线都会被当成块的结束边**，非贪婪模式下
+    遇到第一条分隔线就收工。而"表头 + 分隔线 + 字段"正是最常见的属性面板
+    画法：
+
+        +-----------------+
+        | Status Window   |
+        +-----------------+     ← 老实现到此结束
+        | STR: 18         |     ← 字段全部丢失
+        +-----------------+
+
+    结果 fields 恒为空且**没有任何提示**。现在改为逐行扫描：只有在
+    「下一行不是本框内容行/边框」时才算块结束，分隔线不再截断。
+    """
+    lines = text.splitlines(keepends=True)
+    i, n = 0, len(lines)
+    while i < n:
+        if not _is_box_border(lines[i].rstrip("\r\n")):
+            i += 1
+            continue
+        start = i
+        last = i
+        j = i + 1
+        while j < n:
+            cur = lines[j].rstrip("\r\n")
+            if _is_box_row(cur) or _is_box_border(cur):
+                last = j
+                j += 1
+                continue
+            break
+        body: list[str] = []
+        for k in range(start + 1, last + 1):
+            cur = lines[k].rstrip("\r\n")
+            if _is_box_border(cur):
+                continue  # 分隔线与底边不入字段
+            body.append(cur)
+        start_off = sum(len(x) for x in lines[:start])
+        end_off = sum(len(x) for x in lines[:last + 1])
+        yield start_off, end_off, body
+        i = last + 1
+
 _STAT_BOX_BBCODE_RE = re.compile(
     r"(?ms)\[spoiler=(?:\"|')?([^\"'\]]+)(?:\"|')?\](.*?)\[/spoiler\]",
     re.IGNORECASE,
@@ -717,15 +784,14 @@ def parse_stat_box(text: str) -> list[dict[str, Any]]:
             "char_count": len(m.group(0)),
         })
 
-    # 2. ASCII/Unicode box borders
-    for m in _STAT_BOX_ASCII_RE.finditer(text):
-        body = m.group(2).strip()
-        if any(s <= m.start() and m.end() <= e for s, e in seen_spans):
+    # 2. ASCII/Unicode box borders（逐行扫描，见 _iter_ascii_boxes 注释）
+    for box_start, box_end, body_lines in _iter_ascii_boxes(text):
+        if any(s <= box_start and box_end <= e for s, e in seen_spans):
             continue
-        fields = {}
+        fields: dict[str, str] = {}
         title = "Status Window"
-        for line in body.split("\n"):
-            clean_l = line.strip().strip("|│").strip()
+        for line in body_lines:
+            clean_l = line.strip().strip("|│║").strip()
             if not clean_l:
                 continue
             fm = _STAT_FIELD_LINE_RE.match(clean_l)
@@ -733,16 +799,15 @@ def parse_stat_box(text: str) -> list[dict[str, Any]]:
                 fields[fm.group(1).strip()] = fm.group(2).strip()
             elif "status" in clean_l.lower() or "面板" in clean_l or "sheet" in clean_l.lower():
                 title = clean_l
-        span = (m.start(), m.end())
-        seen_spans.append(span)
+        seen_spans.append((box_start, box_end))
         results.append({
             "type": "ascii_box",
             "title": title,
             "fields": fields,
-            "raw_text": m.group(0),
-            "start": m.start(),
-            "end": m.end(),
-            "char_count": len(m.group(0)),
+            "raw_text": text[box_start:box_end],
+            "start": box_start,
+            "end": box_end,
+            "char_count": box_end - box_start,
         })
 
     # 3. Bracketed headers [Status Window] or 【属性面板】
