@@ -171,15 +171,24 @@ def check_poison(text: str) -> dict[str, Any]:
             "findings": list[dict]
         }
     """
-    if not text or not isinstance(text, str):
+    if not text or not isinstance(text, str) or not text.strip():
+        # 纯空白与空串同义：不是「安全」，是「没有可扫描内容」。
+        # 2026-12-01：原先只有空串走这一支，纯空白文本会落到下面扫描流程，
+        # 拿到「安全：未发现明显弃坑毒点」——把"没内容"谎报成"没问题"。
         return {
             "score": 0,
             "verdict": "文本为空，未发现毒点",
             "total_issues": 0,
-            "findings": []
+            "findings": [],
+            "scanned_lines": 0,
+            "total_lines": 0,
+            "truncated": False,
         }
 
-    lines = text.splitlines()[:MAX_SCAN_LINES]
+    all_lines = text.splitlines()
+    total_lines = len(all_lines)
+    lines = all_lines[:MAX_SCAN_LINES]
+    truncated = total_lines > MAX_SCAN_LINES
     findings: list[dict[str, Any]] = []
     total_penalty = 0
 
@@ -220,9 +229,23 @@ def check_poison(text: str) -> dict[str, Any]:
     else:
         verdict = "危险：检测到高危致命毒点，强烈建议在发布前立即修改！"
 
+    # 2026-12-01：超过扫描窗口时**必须**告知，否则结论是假的。
+    # 实测：毒点放在第 10051 行，返回 score=0 与「安全：未发现明显弃坑毒点」
+    # ——用户扫一本 30 万字长篇（行数动辄上万）会拿到一个自信的错误结论。
+    # 与 book_quality 的 format_truncation_hint 保持同一取向：宁可结论打折，
+    # 不可静默少扫。
+    if truncated:
+        verdict = (
+            f"{verdict}（注意：本次仅扫描前 {MAX_SCAN_LINES} 行，"
+            f"全文共 {total_lines} 行，结论不完整，请分段复扫剩余部分）"
+        )
+
     return {
         "score": score,
         "verdict": verdict,
         "total_issues": len(findings),
-        "findings": findings
+        "findings": findings,
+        "scanned_lines": len(lines),
+        "total_lines": total_lines,
+        "truncated": truncated,
     }

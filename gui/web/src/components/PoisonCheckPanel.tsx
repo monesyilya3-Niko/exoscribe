@@ -152,8 +152,11 @@ function PoisonScannerSection() {
                 {t('poison_result_title', '检测结果：')}
               </Typography>
               <Chip
-                label={result.verdict}
-                color={result.score === 0 ? 'success' : result.score < 30 ? 'warning' : 'error'}
+                label={result.truncated
+                  ? t('poison_verdict_truncated', '结论不完整（仅扫描部分正文）')
+                  : result.verdict}
+                color={result.truncated ? 'warning'
+                  : result.score === 0 ? 'success' : result.score < 30 ? 'warning' : 'error'}
                 sx={{ fontWeight: 600 }}
               />
             </Box>
@@ -163,6 +166,16 @@ function PoisonScannerSection() {
           </Box>
 
           <Divider />
+
+          {/* 2026-12-01：超长正文只扫描一部分时，必须明确告知——
+              否则用户会把「未命中」当成「全书安全」。 */}
+          {result.truncated && (
+            <Alert severity="warning">
+              {t('poison_truncated_alert',
+                '正文过长：本次仅扫描前 {scanned} 行（全文 {total} 行），结论不完整。请分段复扫剩余部分。',
+                { scanned: result.scannedLines ?? 0, total: result.totalLines ?? 0 })}
+            </Alert>
+          )}
 
           {result.findings.length === 0 ? (
             <Alert severity="success">

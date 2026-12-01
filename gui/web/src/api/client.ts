@@ -1184,6 +1184,12 @@ export interface PoisonCheckResult {
   verdict: string
   totalIssues: number
   findings: PoisonFinding[]
+  /** 实际扫描行数（后端上限 MAX_SCAN_LINES） */
+  scannedLines?: number
+  /** 全文行数；与 scannedLines 不等说明结论不完整 */
+  totalLines?: number
+  /** 是否因超长只扫描了一部分——为 true 时结论不能当作「全书安全」 */
+  truncated?: boolean
 }
 
 export interface GoldfingerItem {

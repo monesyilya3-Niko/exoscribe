@@ -555,6 +555,14 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '检测结果：',
     'en-US': 'Audit Result:',
   },
+  poison_verdict_truncated: {
+    'zh-CN': '结论不完整（仅扫描部分正文）',
+    'en-US': 'Incomplete result (only part of the text was scanned)',
+  },
+  poison_truncated_alert: {
+    'zh-CN': '正文过长：本次仅扫描前 {scanned} 行（全文 {total} 行），结论不完整。请分段复扫剩余部分。',
+    'en-US': 'Text too long: only the first {scanned} of {total} lines were scanned, so this result is incomplete. Scan the remaining parts in segments.',
+  },
   poison_score_label: {
     'zh-CN': '毒点扣分值：',
     'en-US': 'Penalty Score:',

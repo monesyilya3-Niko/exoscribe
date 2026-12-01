@@ -110,3 +110,30 @@ describe('PoisonCheckPanel', () => {
     }
   })
 })
+
+describe('PoisonCheckPanel 超长正文截断提示', () => {
+  it('后端标记 truncated 时，显示专用标签与不完整说明', async () => {
+    vi.mocked(toolsApi.checkPoison).mockResolvedValueOnce({
+      score: 0,
+      verdict: '安全：未发现明显弃坑毒点，行文节奏舒畅（注意：仅扫描前 10000 行）',
+      totalIssues: 0,
+      findings: [],
+      scannedLines: 10000,
+      totalLines: 30000,
+      truncated: true,
+    } as any)
+
+    render(<PoisonCheckPanel />)
+    fireEvent.change(
+      screen.getByPlaceholderText('请在此粘贴需要检测的章节正文或剧情草稿...'),
+      { target: { value: '超长正文' } },
+    )
+    fireEvent.click(screen.getByText('一键扫描毒点'))
+
+    await waitFor(() => {
+      // 胶囊不能显示成「安全」——结论不完整
+      expect(screen.getByText('结论不完整（仅扫描部分正文）')).toBeDefined()
+      expect(screen.getByText(/仅扫描前 10000 行（全文 30000 行）/)).toBeDefined()
+    })
+  })
+})
