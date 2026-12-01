@@ -1750,6 +1750,10 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
   studio_chain_climax: { 'zh-CN': '回收: 第 {n} 章', 'en-US': 'Payoff: ch. {n}' },
   studio_ref_chain: { 'zh-CN': '引用暗线到正文', 'en-US': 'Insert Subplot into Text' },
   studio_inject_hint: { 'zh-CN': '从拆书模型中注入 voice 与题材规范，快速给当前章节注入叙事声线：', 'en-US': 'Inject voice and genre rules from a dissected model to set the narrative voice quickly:' },
+  studio_delete_chapter_confirm: {
+    'zh-CN': '确定删除第 {no} 章？已落盘的章节文件会被删除，且无法撤销。',
+    'en-US': 'Delete chapter {no}? The saved chapter file will be removed and this cannot be undone.',
+  },
   studio_saved_chapters: { 'zh-CN': '已入库章节（点击快速切换回显）：', 'en-US': 'Saved chapters (click to switch):' },
   studio_goto_generator: { 'zh-CN': '前往工坊高级生成器', 'en-US': 'Go to Advanced Generator' },
   pipe_project: { 'zh-CN': '项目', 'en-US': 'Project' },

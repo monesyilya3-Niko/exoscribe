@@ -32,6 +32,7 @@ import Snackbar from '@mui/material/Snackbar'
 import EditNoteIcon from '@mui/icons-material/EditNote'
 import SecurityIcon from '@mui/icons-material/Security'
 import SaveIcon from '@mui/icons-material/Save'
+import DeleteIcon from '@mui/icons-material/Delete'
 import SettingsSuggestIcon from '@mui/icons-material/SettingsSuggest'
 import PersonIcon from '@mui/icons-material/Person'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
@@ -1462,6 +1463,34 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
     }
   }, [])
 
+  /**
+   * 删除单章（2026-12-01）。
+   *
+   * 此前界面上没有任何删除入口：写错章号、重复导入、或建了测试章之后，
+   * 用户只能自己进 novel/<项目>/chapters/ 手删文件。
+   * 删除后重新拉一次项目详情，章节列表与码字统计会一起刷新。
+   */
+  const handleDeleteChapter = useCallback(async (no: number) => {
+    if (!currentProject) return
+    const confirmed = window.confirm(
+      t('studio_delete_chapter_confirm',
+        '确定删除第 {no} 章？已落盘的章节文件会被删除，且无法撤销。',
+        { no }),
+    )
+    if (!confirmed) return
+    try {
+      await writingApi.deleteChapter(currentProject, no)
+      await loadProjectData(currentProject)
+      if (no === chapterNoRef.current) {
+        setChapterNo(no + 1)
+        setChapterTitle('')
+        setContent('')
+      }
+    } catch (e) {
+      setError(friendlyError(e))
+    }
+  }, [currentProject, loadProjectData, t])
+
   const loadEssenceAssets = useCallback(async () => {
     try {
       const cat = essenceCategory === 'all' ? undefined : essenceCategory
@@ -2823,6 +2852,8 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
                               setChapterNo(sc.chapterNo)
                               setChapterTitle(sc.title || `第${sc.chapterNo}章`)
                             }}
+                            onDelete={() => { void handleDeleteChapter(sc.chapterNo) }}
+                            deleteIcon={<DeleteIcon fontSize="small" />}
                           />
                         ))}
                       </Box>

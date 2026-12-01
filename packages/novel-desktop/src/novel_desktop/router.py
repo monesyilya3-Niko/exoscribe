@@ -411,6 +411,19 @@ def _h_writing_project_chapter_get(params: dict[str, Any], _body: dict[str, Any]
     return ok(writing_service.get_project_chapter(project, cno))
 
 
+def _h_writing_project_chapter_delete(params: dict[str, Any], _body: dict[str, Any]) -> dict[str, Any]:
+    """删除单章（2026-12-01 新增）。
+
+    此前全仓没有章节删除接口，用户写错章号/重复导入后只能去文件系统手删。
+    """
+    from urllib.parse import unquote
+
+    from novel_core import writing_service
+    project = unquote(params.get("project") or "")
+    cno = _safe_int(params.get("chapter_no"), 1, "chapter_no")
+    return ok(writing_service.delete_project_chapter(project, cno))
+
+
 def _h_writing_inject(_params: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
     from novel_core import writing_service
     b = body or {}
@@ -1759,6 +1772,7 @@ ROUTES: list[tuple[str, re.Pattern, Callable[[dict, dict], dict]]] = [
     ("POST", re.compile(r"^/api/writing/projects$"), _h_writing_project_create),
     ("GET", re.compile(r"^/api/writing/projects/(?P<project>[^/]+)/chapters$"), _h_writing_project_chapters),
     ("GET", re.compile(r"^/api/writing/projects/(?P<project>[^/]+)/chapters/(?P<chapter_no>\d+)$"), _h_writing_project_chapter_get),
+    ("DELETE", re.compile(r"^/api/writing/projects/(?P<project>[^/]+)/chapters/(?P<chapter_no>\d+)$"), _h_writing_project_chapter_delete),
     ("POST", re.compile(r"^/api/writing/inject$"), _h_writing_inject),
     ("POST", re.compile(r"^/api/writing/generate$"), _h_writing_generate),
     ("GET", re.compile(r"^/api/writing/tasks/(?P<task_id>[^/]+)$"), _h_writing_task),

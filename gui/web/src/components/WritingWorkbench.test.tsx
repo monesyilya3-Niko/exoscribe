@@ -589,4 +589,54 @@ describe('WritingWorkbench - 沉浸式创作室与多空间闭环', () => {
       expect(screen.getByText(/第 1 章已入库/)).toBeInTheDocument()
     })
   })
+  it('已入库章节提供删除入口，确认后调用删除并刷新列表（2026-12-01）', async () => {
+    // 此前章节列表只有「点击切换」，没有任何删除入口：写错章号/重复导入后
+    // 用户只能进文件系统手删。本用例守住入口、确认交互与删除后刷新。
+    const mockDeleteChapter = vi.fn().mockResolvedValue({
+      deleted: true, project: 'p1', chapterNo: 2, wordsRemoved: 800,
+    })
+    ;(writingApi as Record<string, unknown>).deleteChapter = mockDeleteChapter
+    const mockGetChapter = vi.fn(() => Promise.reject(new Error('404 Not Found')))
+    ;(writingApi as Record<string, unknown>).getChapter = mockGetChapter
+
+    mockListChapters.mockResolvedValue({
+      project: 'p1',
+      chapters: [
+        { chapterNo: 1, title: '第1章', wordCount: 1200 },
+        { chapterNo: 2, title: '第2章', wordCount: 800 },
+      ],
+    })
+
+    render(<WritingWorkbench />)
+    await waitFor(() => {
+      expect(mockListChapters).toHaveBeenCalledWith('p1')
+    })
+    // 「已入库章节」在右侧「文风生成」子页里
+    fireEvent.click(screen.getByText('文风生成'))
+    await waitFor(() => {
+      expect(screen.getByText(/已入库章节/)).toBeInTheDocument()
+    })
+
+    const deleteIcons = document.querySelectorAll('.MuiChip-deleteIcon')
+    expect(deleteIcons.length).toBeGreaterThanOrEqual(2)
+
+    // 取消确认：不得调用接口
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const listCallsBefore = mockListChapters.mock.calls.length
+    fireEvent.click(deleteIcons[0])
+    expect(confirmSpy).toHaveBeenCalled()
+    expect(mockDeleteChapter).not.toHaveBeenCalled()
+
+    // 确认：调用接口并重新拉列表
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(deleteIcons[0])
+    await waitFor(() => {
+      expect(mockDeleteChapter).toHaveBeenCalledWith('p1', 1)
+    })
+    await waitFor(() => {
+      expect(mockListChapters.mock.calls.length).toBeGreaterThan(listCallsBefore)
+    })
+    confirmSpy.mockRestore()
+    delete (writingApi as Record<string, unknown>).deleteChapter
+  })
 })

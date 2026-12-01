@@ -691,6 +691,11 @@ export const writingApi = {
     get<import('../types').SavedChapterDetail>(
       `/writing/projects/${encodeURIComponent(project)}/chapters/${chapterNo}`,
     ),
+  /** 删除单章（2026-12-01 新增）：写错章号 / 重复导入后的补救手段。 */
+  deleteChapter: (project: string, chapterNo: number) =>
+    del<{ deleted: boolean; project: string; chapterNo: number; wordsRemoved: number }>(
+      `/writing/projects/${encodeURIComponent(project)}/chapters/${chapterNo}`,
+    ),
   inject: (body: Record<string, unknown>) => post<import('../types').InjectResult>('/writing/inject', body),
   generate: (body: Record<string, unknown>) => post<import('../types').WritingTaskState>('/writing/generate', body),
   taskState: (taskId: string) => get<import('../types').WritingTaskState>(`/writing/tasks/${taskId}`),

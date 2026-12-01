@@ -371,6 +371,12 @@ def list_project_chapters(project: str) -> list[dict[str, Any]]:
     return writing_extra.list_project_chapters(project)
 
 
+def delete_project_chapter(project: str, chapter_no: int) -> dict[str, Any]:
+    """删除项目指定章节（见 writing_extra.delete_project_chapter）。"""
+    from . import writing_extra
+    return writing_extra.delete_project_chapter(project, chapter_no)
+
+
 def get_project_chapter(project: str, chapter_no: int) -> dict[str, Any]:
     """读取项目指定章节正文。"""
     from . import writing_extra

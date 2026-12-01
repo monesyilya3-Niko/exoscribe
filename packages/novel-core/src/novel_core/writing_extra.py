@@ -1536,6 +1536,52 @@ def get_project_chapter(project: str, chapter_no: int) -> dict[str, Any]:
     raise ServiceError(f"第 {chapter_no} 章尚未保存落盘", 404)
 
 
+def delete_project_chapter(project: str, chapter_no: int) -> dict[str, Any]:
+    """删除项目里指定章节（2026-12-01 新增）。
+
+    为什么需要：全仓 12 条 DELETE 路由里此前**没有章节**——用户写错章号、
+    重复导入、或建了测试章之后，在界面上没有任何办法删掉，只能自己进
+    ``novel/<项目>/chapters/`` 手删文件。这是真实的工作流阻塞。
+
+    统计口径：``get_stats`` 的 total_words/total_chapters 本来就是**扫章节
+    文件**得出的（权威），所以删文件后累计值自动正确，不需要改统计表；
+    ``today_words`` 保留当天实际产出记录（今天确实写出来了，删不删是后话）。
+
+    安全：``chapter_no`` 只接受正整数；文件定位走 ``_iter_chapter_files``
+    （已含路径越界与目录排除处理），不会按用户传入的字符串拼路径。
+    """
+    clean_proj = _sanitize_project_base(project, allow_default=True)
+    if isinstance(chapter_no, bool) or not isinstance(chapter_no, int) or chapter_no < 1:
+        raise ServiceError("chapter_no 必须为正整数", 400)
+
+    target: Path | None = None
+    for no, fp in _iter_chapter_files(clean_proj, allow_default=True):
+        if no == chapter_no:
+            target = fp
+            break
+    if target is None:
+        raise ServiceError(f"第 {chapter_no} 章不存在（可能已被删除）", 404)
+
+    try:
+        words = count_words(_read_chapter(target))
+    except ServiceError:
+        words = 0  # 编码坏了也要能删掉，不能因为读不了就永久留着
+
+    try:
+        target.unlink()
+    except OSError as exc:
+        raise ServiceError(f"删除章节文件失败：{exc}", 500) from exc
+
+    _log.info("已删除章节 %s 第 %d 章（%s）", clean_proj, chapter_no, target.name)
+    return {
+        "deleted": True,
+        "project": clean_proj,
+        "chapter_no": chapter_no,
+        "filename": target.name,
+        "words_removed": words,
+    }
+
+
 def get_stats(project: str, days: int = 30) -> dict[str, Any]:
     """码字统计：今日 / 累计 / 历史曲线 / 连更天数。"""
     project = _require_project(project)
