@@ -48,6 +48,8 @@ class ServiceInfo:
     token_required: bool = False
     started_at: str = ""
     version: str = ""
+    #: Agent 访问令牌（2026-12-01）：桌面端写入，CLI 自动带上，无需用户手工配置。
+    token: str = ""
 
     @property
     def base_url(self) -> str:
@@ -66,6 +68,7 @@ class ServiceInfo:
             "token_required": self.token_required,
             "started_at": self.started_at,
             "version": self.version,
+            "token": self.token,
         }
 
 
@@ -133,6 +136,7 @@ def read_service(root: Path) -> ServiceInfo | None:
             token_required=bool(raw.get("token_required")),
             started_at=str(raw.get("started_at") or ""),
             version=str(raw.get("version") or ""),
+            token=str(raw.get("token") or ""),
         )
     except (TypeError, ValueError):
         return None

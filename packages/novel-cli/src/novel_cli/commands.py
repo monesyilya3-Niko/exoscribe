@@ -135,8 +135,13 @@ def cmd_health(args, root: Path) -> tuple[Any, dict[str, Any]]:
         raise CommandError(str(exc), kind="service_unavailable", exit_code=3,
                            hint="服务描述文件存在但端口不通，可能正在启动或已崩溃。") from exc
     info = read_service(root)
+    service_info = info.to_dict() if info else None
+    if service_info and service_info.get("token"):
+        # 凭据脱敏（2026-12-01）：health 的输出经常被贴进 issue/日志，
+        # 原样打印 Agent 令牌等于把访问凭据公开。只保留「有令牌」这个事实。
+        service_info["token"] = "***"
     return {"reachable": True, "base_url": client.info.base_url,
-            "service": info.to_dict() if info else None,
+            "service": service_info,
             "system": {
                 "python": (data or {}).get("python"),
                 "db_bytes": ((data or {}).get("disk") or {}).get("db_bytes"),

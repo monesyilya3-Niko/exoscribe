@@ -49,6 +49,56 @@ def _mask_sensitive_query(line: str) -> str:
     return _SENSITIVE_QUERY_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}=***", line)
 
 
+#: 服务发现文件（与 novel_cli.discovery 同一约定）。
+SERVICE_FILE_NAME = "service.json"
+
+
+def _service_file_path() -> Path:
+    return config.STATE_ROOT / SERVICE_FILE_NAME
+
+
+def write_service_file(host: str, port: int, *, token: str,
+                       token_required: bool) -> Path:
+    """把定位信息写进 ``<数据根>/service.json``，供 ``novel`` CLI 自动发现。
+
+    2026-12-01：桌面端此前**从不写**这个文件（只有 ``novel serve`` 写），而
+    「Agent 接入」面板却让用户去跑 ``novel health`` —— 安装版上必然「未找到服务
+    描述文件」。这里与 CLI 的 ``write_service`` 保持同一份字段契约，并额外带上
+    Agent 令牌（CLI 读取后作为 ``X-Auth-Token`` 发送）。
+    """
+    path = _service_file_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        from novel_core import __version__ as core_version
+    except Exception:  # noqa: BLE001
+        core_version = ""
+    payload = {
+        "pid": os.getpid(),
+        "host": host,
+        "port": int(port),
+        "token_required": bool(token_required),
+        "token": token,
+        "auth_header": "X-Auth-Token",
+        "started_at": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
+        "version": core_version,
+    }
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)  # 原子替换，避免 CLI 读到半个文件
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return path
+
+
+def clear_service_file() -> None:
+    try:
+        _service_file_path().unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def announce_initial_password(initial_pw: str) -> Path | None:
     """把管理员初始密码交到用户手上；成功返回指引文件路径，写不进去返回 None。
 
@@ -172,7 +222,21 @@ class _Handler(BaseHTTPRequestHandler):
             if not supplied and path == "/api/events":
                 qs = parse_qs(urlparse(self.path).query)
                 supplied = (qs.get("handshake_token") or [""])[0]
-            if not supplied or not hmac.compare_digest(supplied, handshake):
+            ok = bool(supplied) and hmac.compare_digest(supplied, handshake)
+            if not ok:
+                # 2026-12-01：Agent 令牌同样放行。
+                # 背景：安装版桌面端一律带握手令牌，而「Agent 接入」面板让用户跑
+                # `novel ...` CLI；CLI 只发 X-Auth-Token。此前 Agent 在安装版上
+                # 永远 403 —— 面板等于假功能。现在服务把持久 Agent 令牌写进
+                # service.json，CLI 发现服务时自动带上，这里并列校验。
+                agent_token = getattr(self.server, "agent_token", None)
+                agent_supplied = self.headers.get("X-Auth-Token", "")
+                if not agent_supplied:
+                    qs_all = parse_qs(urlparse(self.path).query)
+                    agent_supplied = (qs_all.get("auth") or [""])[0]
+                ok = bool(agent_token) and bool(agent_supplied) and \
+                    hmac.compare_digest(agent_supplied, agent_token)
+            if not ok:
                 self._send_json(router.err(403, "握手失败：非法客户端"), 403)
                 return False
         # 防 DNS Rebinding 与跨站数据窃取（非 Electron 本机监听模式）：
@@ -230,6 +294,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json(router.err(401, "管理员未登录"), 401)
             return False
         token = config.API_TOKEN
+        agent_token = getattr(self.server, "agent_token", None)
         if not token:
             auto_backup.daily_backup_if_due()
             return True
@@ -240,6 +305,10 @@ class _Handler(BaseHTTPRequestHandler):
         if not supplied and "auth" in query:
             supplied = query["auth"][0]
         if supplied and hmac.compare_digest(supplied, token):
+            auto_backup.daily_backup_if_due()
+            return True
+        # 「Agent 接入」令牌与 NOVEL_LAB_TOKEN 并列有效（2026-12-01）。
+        if supplied and agent_token and hmac.compare_digest(supplied, agent_token):
             auto_backup.daily_backup_if_due()
             return True
         self._send_json(router.err(401, "缺少或非法访问令牌（NOVEL_LAB_TOKEN 已启用）"), 401)
@@ -979,9 +1048,24 @@ class GuiServer:
         router.RUNTIME.update({
             "host": host,
             "port": int(self._httpd.server_address[1]),
-            "token_required": bool(config.API_TOKEN),
+            "token_required": bool(config.API_TOKEN or self.handshake_token),
             "handshake": bool(self.handshake_token),
         })
+        # 2026-12-01（S4 补齐）：给 Agent 一枚持久令牌，并写 service.json。
+        # 桌面端此前不写 service.json，`novel` CLI 无从发现；再叠加握手令牌，
+        # 安装版上 Agent 100% 连不上——「Agent 接入」面板形同虚设。
+        self.agent_token = config.get_or_create_agent_token()
+        self._httpd.agent_token = self.agent_token
+        try:
+            svc_path = write_service_file(
+                host, int(self._httpd.server_address[1]),
+                token=self.agent_token,
+                token_required=bool(self.handshake_token or config.API_TOKEN),
+            )
+            router.RUNTIME["service_file"] = str(svc_path)
+            _log.info("服务发现文件已写入：%s", svc_path)
+        except OSError as exc:
+            _log.warning("写入 service.json 失败（Agent 自动发现不可用）: %s", exc)
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
         self._thread.start()
         return host, port
@@ -997,6 +1081,8 @@ class GuiServer:
         if getattr(self, "_httpd", None):
             self._httpd.shutdown()
             self._httpd.server_close()
+        # 服务发现文件随进程退出清理，避免 CLI 读到陈旧条目
+        clear_service_file()
         # 优雅关闭：刷盘 SQLite（wal_checkpoint）。
         try:
             db.close()

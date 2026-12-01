@@ -45,6 +45,27 @@ python -m gui.server --no-browser --port 8000
 - **默认单机隔离**：默认硬绑定 `127.0.0.1`，无公网暴露。
 - **对外部署（可选）**：设 `NOVEL_LAB_HOST=0.0.0.0`（或具体网卡地址）可对外监听，但**必须同时设置 `NOVEL_LAB_TOKEN`**——否则 `_bind_port` 在启动期直接拒绝，不会带着空鉴权对外跑。默认模型无任何鉴权，靠「只有本机能连」自保，所以这个组合必须硬拦。
 - **Token 鉴权**：若设置了 `NOVEL_LAB_TOKEN`，请求必须携带请求头 `X-Auth-Token: <token>` 或查询参数 `?auth=<token>`。前端从页面 URL 的 `?auth=` 读取并自动附加到所有请求；SSE（EventSource 无法自定义头）走查询参数。
+
+### 安装版（桌面端运行中）如何接入
+
+桌面端由 Electron 以 `gui/launch.py --no-browser` 启动，会生成一次性**握手令牌**，
+浏览器前端从 URL 拿到它；`/api/*` 因此额外要求 `X-Handshake-Token`。
+为了避免 Agent 在安装版上永远 403，服务启动时还会：
+
+1. 在数据目录生成持久 **Agent 令牌**：`<数据目录>/agent-token`（权限 0600，首次生成后复用）；
+2. 写 `<数据目录>/service.json`：`{pid, host, port, token_required, token, auth_header, started_at, version}`；
+3. 鉴权同时接受 `X-Handshake-Token`（浏览器）与 `X-Auth-Token: <Agent 令牌>`（Agent）。
+
+`novel` CLI 发现服务时**自动读取 service.json 里的令牌**，所以安装版上直接：
+
+```bash
+novel health      # 探活
+novel status      # 系统状态
+novel books       # 书库
+```
+
+无需手工配置令牌。`novel health` 输出会把令牌脱敏为 `***`（避免贴日志泄漏）。
+服务退出后 service.json 会被清理；进程被强杀留下的陈旧文件，CLI 会按 pid 检测并报「陈旧」。
 - **CSRF 纵深防御**：非 Electron 模式下，仅拦截来自外部域名的浏览器写请求；Agent（curl/urllib/requests 等无非本地 Origin 头的脚本客户端）直接通行。
 - **管理后台安全**：
   - 基于 PBKDF2-HMAC-SHA256（200,000 轮）加密密码哈希；

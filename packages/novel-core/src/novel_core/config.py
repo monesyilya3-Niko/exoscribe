@@ -217,6 +217,52 @@ DB_PATH = STATE_ROOT / "index.db"
 # 单实例锁文件（W09，P1）。
 LOCK_PATH = STATE_ROOT / ".lock"
 
+# Agent 访问令牌文件（2026-12-01，S4 补齐）。
+#
+# 背景：安装版桌面端启动时（`gui/launch.py --no-browser`）会生成一次性握手令牌，
+# `/api/*` 必须携带 `X-Handshake-Token`——浏览器前端从 URL 里拿到它，所以界面正常。
+# 但「Agent 接入」面板让用户跑 `novel health` 等命令，CLI 发的是 `X-Auth-Token`，
+# 且桌面端**从不写 service.json**（只有 `novel serve` 写）：安装版上 Agent 根本连不上，
+# 面板等于假功能。
+#
+# 方案：桌面/服务启动时为 Agent 生成**持久**令牌（第一次生成后复用），落在数据目录、
+# 只允许当前用户读；`service.json` 里带上它，CLI 发现服务时自动读取。
+# 服务端在握手模式下同时接受「浏览器握手头」与「Agent 令牌」两种凭据。
+AGENT_TOKEN_FILE = STATE_ROOT / "agent-token"
+
+
+def get_or_create_agent_token() -> str:
+    """读取或生成 Agent 访问令牌（首次生成后持久复用，权限 0600）。
+
+    生成失败（目录只读等）时退回进程内随机令牌：本次运行仍可被
+    `service.json` 里的值使用，只是重启后失效——比直接不让 Agent 连接要好。
+    """
+    import secrets
+
+    try:
+        if AGENT_TOKEN_FILE.is_file():
+            existing = AGENT_TOKEN_FILE.read_text(encoding="utf-8").strip()
+            if existing:
+                return existing
+    except OSError:
+        pass
+
+    token = secrets.token_urlsafe(32)
+    try:
+        AGENT_TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(AGENT_TOKEN_FILE),
+                     os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(token)
+        try:
+            os.chmod(AGENT_TOKEN_FILE, 0o600)  # Windows 上为放宽 ACL 的近似，失败无妨
+        except OSError:
+            pass
+    except OSError:
+        pass
+    return token
+
+
 # 资产索引扫描范围（阶段一），全部位于用户数据目录（运行时可写）。
 REPORTS_DIR = _USER_DATA_DIR / "reports"      # 拆书报告 / 笔法分析 Markdown
 CORPUS_DIR = _USER_DATA_DIR / "corpus"        # 已导入语料（*.txt）

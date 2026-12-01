@@ -1031,6 +1031,11 @@ def _h_system_agent_info(_params: dict[str, Any], _body: dict[str, Any]) -> dict
         "port": port,
         "token_required": token_required,
         "handshake": bool(RUNTIME.get("handshake")),
+        # Agent 接入（2026-12-01）：桌面/服务启动时会把持久 Agent 令牌写进
+        # service.json，CLI 发现服务后自动读取，用户无需手工配置。
+        "agent_token_file": str(config.AGENT_TOKEN_FILE),
+        "service_file": str(config.STATE_ROOT / "service.json"),
+        "service_written": bool(RUNTIME.get("service_file")),
         "data_dir": data_dir,
         "data_dir_shared": True,
         "agent_version": "1.3.1",
@@ -1040,7 +1045,6 @@ def _h_system_agent_info(_params: dict[str, Any], _body: dict[str, Any]) -> dict
             "dev_hint": "set PYTHONPATH=packages\\novel-cli\\src",
         },
         "commands": commands,
-        "service_file": str(config.STATE_ROOT / "service.json"),
     })
 
 

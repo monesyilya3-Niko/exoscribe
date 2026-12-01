@@ -31,7 +31,16 @@ class Client:
     def __init__(self, info: ServiceInfo, *, token: str | None = None,
                  timeout: float = DEFAULT_TIMEOUT) -> None:
         self.info = info
-        self.token = token if token is not None else os.environ.get("NOVEL_LAB_TOKEN")
+        # 凭据优先级：显式 --token > NOVEL_LAB_TOKEN 环境变量 > service.json 里的
+        # Agent 令牌（2026-12-01）。最后一项是关键：安装版桌面端启动时会为 Agent
+        # 生成持久令牌写进 service.json，CLI 发现服务后自动带上即可，普通用户
+        # 不需要知道令牌这回事，「Agent 接入」面板给的命令才真的能跑通。
+        if token is not None:
+            self.token = token or None     # 显式传空 = 不带令牌
+        elif os.environ.get("NOVEL_LAB_TOKEN"):
+            self.token = os.environ["NOVEL_LAB_TOKEN"]
+        else:
+            self.token = info.token or None
         self.timeout = timeout
 
     # -- 内部 ---------------------------------------------------------------
