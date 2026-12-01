@@ -143,6 +143,45 @@ Electron 取文件路径（`main.js`）、CI 工作目录、dependabot 目录、
 
 重启 S3b 的前置条件：能在真实 Electron 构建产物上跑一次安装包冒烟。
 
+### 打包链路的实锤缺陷与修复（2026-12-01）
+
+**缺陷**：三包拆分（S1/S2/S3a）把代码迁到 `packages/*/src` 后，
+`desktop/sync_backend.py` **仍只同步 `gui/` 与 `scripts/`**。用包内自带的
+embeddable Python 从 `desktop/backend` 启动，即安装版的真实启动方式：
+
+```
+File "backend/gui/launch.py", line 17, in <module>
+from novel_desktop import launch as _impl
+ModuleNotFoundError: No module named 'novel_desktop'
+```
+
+安装版会当场起不来（Electron 只显示"后端服务未能启动"）。同类问题还有
+`pyproject.toml`：`config._find_project_root()` 与
+`novel_desktop._find_repo_root()` 都要求它与 `gui/` / `scripts/` 同目录，
+缺失即找不到项目根 → `GUI_DIR` / `SCRIPTS_DIR` 全部指错。
+
+**修复**：
+
+* `sync_backend.py` 新增 `RUNTIME_PACKAGES`（`novel-core`、`novel-desktop`）
+  同步 `packages/*/src`，并把仓库根 `pyproject.toml` 作为项目根标记一并同步
+* `sync_all(backend=..., with_python_win=...)` 可同步到临时目录（供测试）
+* 新增 `_required_bundle_files()` 与 `check_layout()`：同步完立刻自检，
+  缺关键文件就在打包阶段失败，而不是等用户装完发现白屏
+* CLI 支持 `python desktop/sync_backend.py --check` 只校验已有产物
+
+**验证**（此前"打包无法验证"的部分被打通）：
+
+* `tests/test_packaging_layout.py`：同步到临时目录 → 断言关键文件齐备 →
+  **子进程 `import gui.launch`**（当年 ModuleNotFoundError 的直接复现路径）→
+  断言 `config.ROOT_DIR` 解析到 backend → corpus 只允许空目录壳
+* 真机：用 `desktop/build/python-win/python.exe` 从 `desktop/backend` 启动，
+  进程存活、`GET /` 返回 200 且含 script 标签（前端已托管）、
+  `/api/health` 403 属 token 鉴权预期
+
+**对 S3b 的影响**：打包布局现在**可自动验证**（同步 + 子进程导入 + 真机启动），
+只剩"Electron 安装包本机打不出"这一条外部限制。S3b 从"无法验证"降为
+"可验证后端、不可验证 Electron 壳"，重启成本明显下降。
+
 ### 当前结构（S3a 后）
 
 ```
