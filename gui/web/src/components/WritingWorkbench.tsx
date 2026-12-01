@@ -1491,6 +1491,32 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
     }
   }, [currentProject, loadProjectData, t])
 
+  /**
+   * 删除当前写作项目（2026-12-01）。
+   *
+   * 此前建错名字或建了试验项目之后，列表里永远挂着、目录与库内关联记录
+   * 也清不掉，只能进文件系统手删。删除后重新枚举项目列表（会自动选中
+   * 剩下的第一个项目并清空正文区）。
+   */
+  const handleDeleteProject = useCallback(async () => {
+    if (!currentProject) return
+    const confirmed = window.confirm(
+      t('studio_delete_project_confirm',
+        '确定删除作品「{name}」？该作品的目录、全部章节与大纲/人物/便签/码字统计都会被永久删除，无法撤销。',
+        { name: currentProjectDisplayName || currentProject }),
+    )
+    if (!confirmed) return
+    try {
+      await writingApi.deleteProject(currentProject)
+      setContent('')
+      setChapterTitle('')
+      setSavedChapters([])
+      await loadProjects()
+    } catch (e) {
+      setError(friendlyError(e))
+    }
+  }, [currentProject, currentProjectDisplayName, loadProjects, t])
+
   const loadEssenceAssets = useCallback(async () => {
     try {
       const cat = essenceCategory === 'all' ? undefined : essenceCategory
@@ -1931,6 +1957,20 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
             sx={{ height: 40 }}
           >
             {t('studio_btn_new_project', '+ 新建作品')}
+          </Button>
+
+          {/* 删除项目（2026-12-01）：此前建错名字/试验项目在列表里永远挂着，
+              目录与库内五张关联表也清不掉，只能手动删文件。 */}
+          <Button
+            size="small"
+            color="error"
+            variant="text"
+            disabled={!currentProject}
+            startIcon={<DeleteIcon fontSize="small" />}
+            onClick={() => { void handleDeleteProject() }}
+            sx={{ height: 40 }}
+          >
+            {t('studio_btn_delete_project', '删除作品')}
           </Button>
 
           <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />

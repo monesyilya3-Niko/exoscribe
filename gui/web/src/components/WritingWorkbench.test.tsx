@@ -639,4 +639,35 @@ describe('WritingWorkbench - 沉浸式创作室与多空间闭环', () => {
     confirmSpy.mockRestore()
     delete (writingApi as Record<string, unknown>).deleteChapter
   })
+  it('可删除当前作品：确认后调用接口并重新枚举项目（2026-12-01）', async () => {
+    // 此前项目建出来删不掉：拼错名字的试验项目会永久挂在列表里，
+    // 目录与库内五张关联表也清不掉。
+    const mockDeleteProject = vi.fn().mockResolvedValue({
+      deleted: true, project: 'p1', chaptersRemoved: 2, purged: {},
+    })
+    ;(writingApi as Record<string, unknown>).deleteProject = mockDeleteProject
+
+    render(<WritingWorkbench />)
+    await waitFor(() => {
+      expect(mockProjects).toHaveBeenCalled()
+    })
+
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const btn = await screen.findByRole('button', { name: /删除作品/ })
+    fireEvent.click(btn)
+    expect(confirmSpy).toHaveBeenCalled()
+    expect(mockDeleteProject).not.toHaveBeenCalled()
+
+    confirmSpy.mockReturnValue(true)
+    const projectsCallsBefore = mockProjects.mock.calls.length
+    fireEvent.click(btn)
+    await waitFor(() => {
+      expect(mockDeleteProject).toHaveBeenCalledWith('p1')
+    })
+    await waitFor(() => {
+      expect(mockProjects.mock.calls.length).toBeGreaterThan(projectsCallsBefore)
+    })
+    confirmSpy.mockRestore()
+    delete (writingApi as Record<string, unknown>).deleteProject
+  })
 })

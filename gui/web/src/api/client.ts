@@ -683,6 +683,11 @@ export const writingApi = {
   projects: () => get<import('../types').WritingProject[]>('/writing/projects'),
   createProject: (name: string) =>
     post<import('../types').WritingProject>('/writing/projects', { name }),
+  /** 删除写作项目（2026-12-01 新增）：目录 + 关联记录一并清理。 */
+  deleteProject: (project: string) =>
+    del<{ deleted: boolean; project: string; chaptersRemoved: number; purged: Record<string, number> }>(
+      `/writing/projects/${encodeURIComponent(project)}`,
+    ),
   listChapters: (project: string) =>
     get<{ project: string; chapters: import('../types').SavedChapterSummary[] }>(
       `/writing/projects/${encodeURIComponent(project)}/chapters`,

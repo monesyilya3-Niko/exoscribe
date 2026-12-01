@@ -82,7 +82,8 @@ class TestRouteRegistration(unittest.TestCase):
         # 2026-11-17：新增项目章节列表与单章正文读取（GET /api/writing/projects/.../chapters[/{no}]），37→39。
         # 2026-11-23：新增 QC 历史报告正文读取（GET /api/quality/reports/{name}），39→40。
         # 2026-12-01：新增章节删除（DELETE /api/writing/projects/.../chapters/{no}），40→41。
-        self.assertEqual(len(new_routes), 41, f"Expected 41 routes, got {len(new_routes)}")
+        # 2026-12-01：新增写作项目删除（DELETE /api/writing/projects/{project}），41→42。
+        self.assertEqual(len(new_routes), 42, f"Expected 42 routes, got {len(new_routes)}")
 
 
 class TestWritingEndpoints(unittest.TestCase):

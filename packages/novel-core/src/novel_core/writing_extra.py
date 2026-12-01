@@ -14,6 +14,7 @@ import base64
 import io
 import json
 import re
+import shutil
 import uuid
 import xml.sax.saxutils
 import zipfile
@@ -980,6 +981,78 @@ def _sanitize_project_base(project: str, *, allow_default: bool = False) -> str:
 def _require_project(project: str) -> str:
     """可写项目名校验（禁止 default）。"""
     return _sanitize_project_base(project, allow_default=False)
+
+
+#: 删除项目时需要一并清理的关联表（列名都是 project）。
+_PROJECT_SCOPED_TABLES = (
+    "writing_outlines",
+    "writing_characters",
+    "writing_notes",
+    "writing_daily_stats",
+    "writing_projects_meta",
+)
+
+
+def delete_project(project: str) -> dict[str, Any]:
+    """彻底删除一个写作项目：目录 + 库里全部关联记录（2026-12-01 新增）。
+
+    为什么需要：写作项目建出来就是一个目录，但此前**没有任何删除/重命名入口**
+    ——项目名拼错、或建了个试验项目之后，列表里永远挂着它，目录与
+    outlines/characters/notes/daily_stats/meta 五张表的行也一直在。
+
+    安全：
+    - ``default``（CLI 只读项目）拒绝删除
+    - 项目名走 ``_sanitize_project_base``，并再 resolve 一次确认父目录就是
+      ``NOVEL_DIR``，防路径穿越
+    - 目录不存在 → 404，不静默成功
+    """
+    clean = _require_project(project)
+
+    novel_root = config.NOVEL_DIR
+    try:
+        resolved_root = novel_root.resolve()
+    except OSError:
+        resolved_root = novel_root
+    target = novel_root / clean
+    try:
+        resolved = target.resolve()
+    except OSError as exc:
+        raise ServiceError(f"项目路径无法解析: {exc}", 400) from exc
+    if resolved.parent != resolved_root:
+        raise ServiceError("非法项目名", 400)
+    if not target.is_dir():
+        raise ServiceError(f"项目不存在: {clean}", 404)
+
+    # 统计删除体量（给用户回执，也让「真删了」可核对）
+    chapters_removed = 0
+    chapter_dir = target / "chapters"
+    if chapter_dir.is_dir():
+        chapters_removed = sum(1 for _ in chapter_dir.rglob("*.txt"))
+
+    try:
+        shutil.rmtree(target)
+    except OSError as exc:
+        raise ServiceError(f"删除项目目录失败：{exc}", 500) from exc
+
+    purged: dict[str, int] = {}
+    for table in _PROJECT_SCOPED_TABLES:
+        if not db.table_exists(table):
+            continue
+        try:
+            with db.tx() as conn:
+                cur = conn.execute(f"DELETE FROM {table} WHERE project = ?", (clean,))
+                purged[table] = cur.rowcount
+        except db.sqlite3.Error as exc:  # pragma: no cover - 表结构异常时给出可读错误
+            raise ServiceError(f"清理项目数据失败（{table}）：{exc}", 500) from exc
+
+    _log.info("已删除写作项目 %s（章节 %d，清理记录 %s）",
+              clean, chapters_removed, purged)
+    return {
+        "deleted": True,
+        "project": clean,
+        "chapters_removed": chapters_removed,
+        "purged": purged,
+    }
 
 
 def _novel_dir(project: str, *, allow_default: bool = False) -> Path:

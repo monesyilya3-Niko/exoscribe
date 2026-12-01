@@ -20,7 +20,7 @@
   - [4.6 质量检查与合规体检](#46-质量检查与合规体检)
   - [4.7 平台投稿规则自检](#47-平台投稿规则自检)
   - [4.8 管理员系统、限流与审计日志](#48-管理员系统限流与审计日志)
-- [5. 全量 REST API 端点清单（143 端点速查）](#5-全量-rest-api-端点清单141-端点速查)
+- [5. 全量 REST API 端点清单（144 端点速查）](#5-全量-rest-api-端点清单141-端点速查)
 - [6. Python SDK 客户端封装范例（纯标准库，Agent 即拷即用）](#6-python-sdk-客户端封装范例纯标准库agent-即拷即用)
 - [7. Agent 调用注意事项与铁律](#7-agent-调用注意事项与铁律)
 
@@ -308,7 +308,7 @@ curl -s "$B/api/admin/audit" -b "nl_admin_session=<sid>"
 
 ---
 
-## 5. 全量 REST API 端点清单（143 端点速查）
+## 5. 全量 REST API 端点清单（144 端点速查）
 
 > 端点总数以 `len(gui.router.ROUTES)` 实测为准，`tests/test_doc_metrics.py` 守着本行数字。
 
@@ -346,6 +346,7 @@ curl -s "$B/api/admin/audit" -b "nl_admin_session=<sid>"
 | | `GET` | `/api/reports/{id}` | 拆书报告详情 |
 | **创作工作台** | `GET` | `/api/writing/projects` | 写作项目列表 |
 | | `POST` | `/api/writing/projects` | 新建写作项目 |
+| | `DELETE` | `/api/writing/projects/{project}` | 删除写作项目（目录 + 大纲/人物/便签/统计/元数据关联记录） |
 | | `GET` | `/api/writing/projects/{project}/chapters` | 项目已落盘章节清单 |
 | | `GET` | `/api/writing/projects/{project}/chapters/{chapter_no}` | 读取项目单章已落盘正文 |
 | | `DELETE` | `/api/writing/projects/{project}/chapters/{chapter_no}` | 删除单章（写错章号/重复导入后的补救；统计随文件扫描自动下降） |

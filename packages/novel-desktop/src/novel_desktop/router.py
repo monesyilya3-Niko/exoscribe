@@ -394,6 +394,19 @@ def _h_writing_project_create(_params: dict[str, Any], body: dict[str, Any]) -> 
     return ok(writing_service.create_project(b.get("name") or ""))
 
 
+def _h_writing_project_delete(params: dict[str, Any], _body: dict[str, Any]) -> dict[str, Any]:
+    """删除写作项目（2026-12-01 新增）。
+
+    此前项目建出来就删不掉：拼错名字或试验项目会在列表里永久挂着，目录与
+    outlines/characters/notes/daily_stats/meta 五张表的行也一直留着。
+    """
+    from urllib.parse import unquote
+
+    from novel_core import writing_service
+    project = unquote(params.get("project") or "")
+    return ok(writing_service.delete_project(project))
+
+
 def _h_writing_project_chapters(params: dict[str, Any], _body: dict[str, Any]) -> dict[str, Any]:
     from urllib.parse import unquote
 
@@ -1770,6 +1783,7 @@ ROUTES: list[tuple[str, re.Pattern, Callable[[dict, dict], dict]]] = [
     # W15 阶段二：写作（M2）
     ("GET", re.compile(r"^/api/writing/projects$"), _h_writing_projects),
     ("POST", re.compile(r"^/api/writing/projects$"), _h_writing_project_create),
+    ("DELETE", re.compile(r"^/api/writing/projects/(?P<project>[^/]+)$"), _h_writing_project_delete),
     ("GET", re.compile(r"^/api/writing/projects/(?P<project>[^/]+)/chapters$"), _h_writing_project_chapters),
     ("GET", re.compile(r"^/api/writing/projects/(?P<project>[^/]+)/chapters/(?P<chapter_no>\d+)$"), _h_writing_project_chapter_get),
     ("DELETE", re.compile(r"^/api/writing/projects/(?P<project>[^/]+)/chapters/(?P<chapter_no>\d+)$"), _h_writing_project_chapter_delete),

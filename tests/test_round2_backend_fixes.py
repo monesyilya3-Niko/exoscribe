@@ -374,9 +374,9 @@ class TestTakeoverAndOfflineReportsEndpoints(unittest.TestCase):
         db.close()
         self._iso.__exit__(None, None, None)
 
-    def test_route_count_is_143(self):
-        # 2026-12-01：新增章节 DELETE 路由 → 143（S4 的 agent-info 曾为 142）
-        self.assertEqual(len(router.ROUTES), 143)
+    def test_route_count_is_144(self):
+        # 2026-12-01：新增章节删除与项目删除路由 → 144（S4 的 agent-info 曾为 142）
+        self.assertEqual(len(router.ROUTES), 144)
 
     def test_takeover_flow_and_offline_report_generation(self):
         # 构造 10 章大体积语料以验证采样与 Pass 5 ~40,000 字截断保护
