@@ -1306,14 +1306,17 @@ def check_constitution_compliance(
             if not isinstance(cname, str) or not isinstance(phrases, list) or not all(isinstance(p, str) for p in phrases):
                 raise ServiceError("characters_forbidden 必须为 {角色名: [禁语字符串, ...]}", 400)
 
-    if not text:
-        return {
-            "compliance_score": 100,
-            "is_compliant": True,
-            "violations": [],
-            "character_voice_alerts": [],
-            "summary": "文本为空，默认合规",
-        }
+    # 2026-12-01：空文本不再「默认合规 100 分」。
+    # 实测 POST /api/essence/constitution/check 传空 body 会拿到
+    # {"compliance_score": 100, "is_compliant": true, "summary": "文本为空，默认合规"}
+    # ——调用方把字段名写错（如用 content 之外的键）或粘了空内容时，会得到一个
+    # **绿色的「通过」**，最坏直接按"已过宪法审查"投出去。与打分/质检入口统一：
+    # 没有可审查内容就明确 400，而不是给假绿灯。
+    if text is None or not text.strip():
+        raise ServiceError(
+            "待审查正文为空（纯空白不参与宪法审查），请提供实际的章节内容",
+            400,
+        )
 
     active_rules = rules if rules is not None else DEFAULT_CONSTITUTION_RULES
     violations: list[dict[str, Any]] = []
