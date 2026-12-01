@@ -488,6 +488,15 @@ def score(voice: str, text: str | None = None, chapter_path: str | None = None,
         # 由 text_access 保证只读得到正文文件本身。
         text = text_access.read_text(chapter_path, field="chapter_path")
 
+    # 2026-12-01：空白正文必须拦。原先只判 `not text`——`"   "` 是真值，
+    # 会一路走到评分函数返回一个看起来正常的分数（实测 23 分），用户/Agent
+    # 粘错内容时拿到**假成绩**。章节文件是空文件/只有换行时同样在此拦下。
+    if not (text or "").strip():
+        raise ServiceError(
+            "待评分正文为空（纯空白不计入评分），请提供实际的章节内容",
+            400,
+        )
+
     voice_data = _load_asset_of_kind(voice, "voice")
     cons = engine_adapter.score_text(voice_data, text, label=label)
     raw = cons.get("raw", {})

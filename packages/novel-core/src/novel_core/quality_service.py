@@ -339,6 +339,21 @@ def _checked_asset_path(ref: str, expected: str) -> Path | None:
     return fp
 
 
+def _require_non_blank_text(text: str | None, *, where: str) -> None:
+    """校验待检正文非空白（2026-12-01）。
+
+    原实现只判 ``not text``——空白字符串是真值，于是 ``text="   "`` 能一路
+    走到评分函数，返回一个看起来正常的分数（实测一致性命中 23 分、
+    单章质检 24 分 FAIL）。用户/Agent 粘错内容时会拿到**假成绩**。
+    这里统一在入口拦掉，并说明原因。
+    """
+    if text is None or not text.strip():
+        raise ServiceError(
+            f"{where}：正文为空（纯空白不计入评分），请提供实际的章节内容",
+            400,
+        )
+
+
 def check(target: str | None = None, text: str | None = None,
           voice: str | None = None, genre_pack: str | None = None) -> dict[str, Any]:
     """单章双维度检查：质量 12 维 + 一致性 5 维。"""
@@ -366,6 +381,9 @@ def check(target: str | None = None, text: str | None = None,
             raise ServiceError(f"读取章节失败: {exc}", 400) from exc
         finally:
             _cleanup_external_copy(fp)  # P1-5：外部隔离副本用后即删
+
+    # 读取后、评分前统一拦空白：文件本身可能是空文件/只有换行
+    _require_non_blank_text(text, where="check")
 
     gp_data = None
     if genre_pack:
@@ -430,6 +448,7 @@ def book(target: str | None = None, text: str | None = None,
         else:
             chapter_dir = str(fp)
     elif text:
+        _require_non_blank_text(text, where="book")
         task_id = f"tmp-{uuid.uuid4().hex[:8]}"
         scratch_fp = _materialize_text(text, task_id)
         # HIGH：传单文件路径而非父目录（book_quality_check 支持 is_file）
