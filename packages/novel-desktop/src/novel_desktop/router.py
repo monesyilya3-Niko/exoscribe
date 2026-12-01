@@ -394,6 +394,19 @@ def _h_writing_project_create(_params: dict[str, Any], body: dict[str, Any]) -> 
     return ok(writing_service.create_project(b.get("name") or ""))
 
 
+def _h_writing_project_rename(params: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    """重命名写作项目（2026-12-01 新增）：目录、state.json 与库内五张表一起改。"""
+    from urllib.parse import unquote
+
+    from novel_core import writing_service
+    b = body or {}
+    project = unquote(params.get("project") or "")
+    new_name = b.get("name")
+    if new_name is not None and not isinstance(new_name, str):
+        raise ServiceError("name 必须为字符串", 400)
+    return ok(writing_service.rename_project(project, new_name or ""))
+
+
 def _h_writing_project_delete(params: dict[str, Any], _body: dict[str, Any]) -> dict[str, Any]:
     """删除写作项目（2026-12-01 新增）。
 
@@ -1784,6 +1797,7 @@ ROUTES: list[tuple[str, re.Pattern, Callable[[dict, dict], dict]]] = [
     ("GET", re.compile(r"^/api/writing/projects$"), _h_writing_projects),
     ("POST", re.compile(r"^/api/writing/projects$"), _h_writing_project_create),
     ("DELETE", re.compile(r"^/api/writing/projects/(?P<project>[^/]+)$"), _h_writing_project_delete),
+    ("POST", re.compile(r"^/api/writing/projects/(?P<project>[^/]+)/rename$"), _h_writing_project_rename),
     ("GET", re.compile(r"^/api/writing/projects/(?P<project>[^/]+)/chapters$"), _h_writing_project_chapters),
     ("GET", re.compile(r"^/api/writing/projects/(?P<project>[^/]+)/chapters/(?P<chapter_no>\d+)$"), _h_writing_project_chapter_get),
     ("DELETE", re.compile(r"^/api/writing/projects/(?P<project>[^/]+)/chapters/(?P<chapter_no>\d+)$"), _h_writing_project_chapter_delete),

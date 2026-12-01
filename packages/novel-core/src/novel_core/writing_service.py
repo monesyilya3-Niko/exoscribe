@@ -270,15 +270,11 @@ def list_projects() -> list[dict[str, Any]]:
 _PROJECT_ID_RE = re.compile(r"^[^\s/\\]+$")
 
 
-def create_project(name: str) -> dict[str, Any]:
-    """新建写作项目：在 ``config.NOVEL_DIR`` 下建目录并写 ``state.json``。
+def _validate_new_project_name(name: str) -> str:
+    """校验「新建/改名后的项目名」并返回规范化结果（2026-12-01 抽取）。
 
-    安全规则：
-    - name 为空 / 超长（>60）→ 400。
-    - 目录 id 即 name 本身（首尾空白先去除）：禁止 ``/`` ``\\``、``.``/``..``，
-      防止路径穿越出 NOVEL_DIR；``default`` 为 CLI 只读保留 id，禁止占用。
-    - 同名目录已存在 → 409（不覆盖已有项目数据）。
-    - ``state.json`` 经 ``_atomic_write_json`` 原子写入。
+    原逻辑内联在 create_project 里；改名功能需要**完全相同**的一套规则，
+    否则会出现「这个名字建得出来、却改不进去」的割裂。抽成单一路径。
     """
     if not isinstance(name, str):
         # 请求体里 name 传成数字时，下面 (name or "").strip() 会 AttributeError
@@ -301,8 +297,21 @@ def create_project(name: str) -> dict[str, Any]:
             raise ServiceError("项目名不能包含空格或其它空白字符（可用下划线替代）", 400)
         raise ServiceError("项目名不能包含 / 或 \\", 400)
     if clean == "default":
-        raise ServiceError("default 为 CLI 只读保留项目，不能新建", 400)
-    clean = _sanitize_project(clean)
+        raise ServiceError("default 为 CLI 只读保留项目，不能用作项目名", 400)
+    return _sanitize_project(clean)
+
+
+def create_project(name: str) -> dict[str, Any]:
+    """新建写作项目：在 ``config.NOVEL_DIR`` 下建目录并写 ``state.json``。
+
+    安全规则：
+    - name 为空 / 超长（>60）→ 400。
+    - 目录 id 即 name 本身（首尾空白先去除）：禁止 ``/`` ``\\``、``.``/``..``，
+      防止路径穿越出 NOVEL_DIR；``default`` 为 CLI 只读保留 id，禁止占用。
+    - 同名目录已存在 → 409（不覆盖已有项目数据）。
+    - ``state.json`` 经 ``_atomic_write_json`` 原子写入。
+    """
+    clean = _validate_new_project_name(name)
 
     nd = config.NOVEL_DIR
     try:
@@ -326,6 +335,113 @@ def create_project(name: str) -> dict[str, Any]:
     _atomic_write_json(target / "state.json",
                        {"name": clean, "created_at": time.time()})
     return {"id": clean, "name": clean, "read_only": False}
+
+
+def rename_project(project: str, new_name: str) -> dict[str, Any]:
+    """重命名写作项目（2026-12-01 新增）。
+
+    为什么需要：此前项目只能新建/删除，改名必须「新建 + 手动搬文件」，
+    书稿一多就等于做不到。
+
+    做法与原子性：
+    1. 新旧名都走与新建**同一套**校验（``_validate_new_project_name``）
+    2. 目标目录已存在 → 409；目标名在库里还有残留行 → 409
+       （否则 ``writing_projects_meta`` / ``writing_daily_stats`` 主键会撞）
+    3. 先在**同一卷**上 ``rename`` 目录（Windows 同卷为原子操作）
+    4. 再在**单个事务**里把 5 张表的 project 字段级联更新
+    5. 失败时把目录搬回去并报 500——不允许出现「目录改名了、库里还叫旧名」
+       这种半新半旧状态
+    6. 最后改写 ``state.json`` 的 name（纯展示用；失败只告警不阻断）
+    """
+    from . import db, writing_extra
+
+    old = _sanitize_project(project)
+    new = _validate_new_project_name(new_name)
+    if new == old:
+        raise ServiceError("新项目名与当前项目名相同", 400)
+
+    novel_root = config.NOVEL_DIR
+    try:
+        resolved_root = novel_root.resolve()
+    except OSError:
+        resolved_root = novel_root
+    old_dir = novel_root / old
+    new_dir = novel_root / new
+    if not old_dir.is_dir():
+        raise ServiceError(f"项目不存在: {old}", 404)
+    try:
+        if old_dir.resolve().parent != resolved_root:
+            raise ServiceError("非法项目名", 400)
+        if new_dir.resolve().parent != resolved_root:
+            raise ServiceError("非法项目名", 400)
+    except OSError as exc:
+        raise ServiceError(f"项目路径无法解析: {exc}", 400) from exc
+    if new_dir.exists():
+        raise ServiceError(f"目标项目已存在: {new}", 409)
+
+    # 目标名若有库内残留（例如同名的旧项目被手删目录），主键会冲突，
+    # 提前拒绝比事务里抛 IntegrityError 更容易解释。
+    tables = [t for t in writing_extra._PROJECT_SCOPED_TABLES if db.table_exists(t)]
+    conn = db.get_conn()
+    leftover = {
+        t: conn.execute(f"SELECT count(*) FROM {t} WHERE project = ?", (new,)).fetchone()[0]
+        for t in tables
+    }
+    blocked = {t: n for t, n in leftover.items() if n}
+    if blocked:
+        raise ServiceError(
+            f"目标项目名 {new!r} 在数据库里还有残留记录 {blocked}，"
+            "请先清理或换一个名字",
+            409,
+        )
+
+    try:
+        old_dir.rename(new_dir)
+    except OSError as exc:
+        raise ServiceError(f"重命名项目目录失败：{exc}", 500) from exc
+
+    updated: dict[str, int] = {}
+    try:
+        with db.tx() as tx:
+            for table in tables:
+                cur = tx.execute(
+                    f"UPDATE {table} SET project = ? WHERE project = ?", (new, old))
+                updated[table] = cur.rowcount
+    except Exception as exc:  # noqa: BLE001 —— 任何失败都必须回滚目录
+        try:
+            new_dir.rename(old_dir)
+        except OSError as rollback_exc:  # pragma: no cover - 极端磁盘故障
+            _log.critical(
+                "重命名 %s → %s 时数据库更新失败，且目录回滚也失败：%s",
+                old, new, rollback_exc)
+            raise ServiceError(
+                f"重命名失败且目录回滚失败（{old} → {new}）：{exc}；"
+                f"请手动检查 {new_dir}", 500) from exc
+        raise ServiceError(f"重命名失败（已回滚目录）：{exc}", 500) from exc
+
+    # state.json 的 name 只用于列表展示，失败不影响一致性
+    state_warning = ""
+    try:
+        state_fp = new_dir / "state.json"
+        state: dict[str, Any] = {}
+        if state_fp.is_file():
+            state = json.loads(state_fp.read_text(encoding="utf-8-sig"))
+        state["name"] = new
+        state.setdefault("created_at", time.time())
+        _atomic_write_json(state_fp, state)
+    except (OSError, ValueError, TypeError) as exc:
+        state_warning = f"项目已改名，但 state.json 更新失败（显示名可能仍是旧的）：{exc}"
+        _log.warning("更新 %s/state.json 失败：%s", new, exc)
+
+    _log.info("项目重命名 %s → %s（更新记录 %s）", old, new, updated)
+    return {
+        "renamed": True,
+        "old_name": old,
+        "new_name": new,
+        "id": new,
+        "updated": updated,
+        "warning": state_warning,
+    }
 
 
 def _build_project_context_section(

@@ -1277,6 +1277,10 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
   const [metaSummary, setMetaSummary] = useState('')
   const [openNewProj, setOpenNewProj] = useState(false)
   const [newProjName, setNewProjName] = useState('')
+  // 重命名项目（2026-12-01）：此前只能新建+手动搬文件
+  const [openRenameProj, setOpenRenameProj] = useState(false)
+  const [renameProjValue, setRenameProjValue] = useState('')
+  const [renamingProj, setRenamingProj] = useState(false)
 
   // 命令面板深度跳转：novellab:writing-action { action }
   useEffect(() => {
@@ -1516,6 +1520,32 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
       setError(friendlyError(e))
     }
   }, [currentProject, currentProjectDisplayName, loadProjects, t])
+
+  /**
+   * 重命名当前作品（2026-12-01）。
+   *
+   * 后端会在一个事务里改目录、state.json 与五张关联表，失败自动回滚；
+   * 成功后重新枚举项目并选中新名字（否则下拉框会指向一个已不存在的 id）。
+   */
+  const handleRenameProject = useCallback(async () => {
+    if (!currentProject) return
+    const next = renameProjValue.trim()
+    if (!next || next === currentProject) return
+    setRenamingProj(true)
+    try {
+      const res = await writingApi.renameProject(currentProject, next)
+      setOpenRenameProj(false)
+      setRenameProjValue('')
+      if (res?.warning) setToast(res.warning)
+      else setToast(t('studio_renamed_toast', '作品已重命名为《{name}》', { name: res?.newName || next }))
+      await loadProjects()
+      setCurrentProject(res?.id || next)
+    } catch (e) {
+      setError(friendlyError(e))
+    } finally {
+      setRenamingProj(false)
+    }
+  }, [currentProject, renameProjValue, loadProjects, t])
 
   const loadEssenceAssets = useCallback(async () => {
     try {
@@ -1957,6 +1987,21 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
             sx={{ height: 40 }}
           >
             {t('studio_btn_new_project', '+ 新建作品')}
+          </Button>
+
+          {/* 重命名项目（2026-12-01）：此前改名只能「新建 + 手动搬文件」。 */}
+          <Button
+            size="small"
+            variant="text"
+            disabled={!currentProject}
+            startIcon={<EditNoteIcon fontSize="small" />}
+            onClick={() => {
+              setRenameProjValue(currentProjectDisplayName || currentProject)
+              setOpenRenameProj(true)
+            }}
+            sx={{ height: 40 }}
+          >
+            {t('studio_btn_rename_project', '重命名作品')}
           </Button>
 
           {/* 删除项目（2026-12-01）：此前建错名字/试验项目在列表里永远挂着，
@@ -2986,6 +3031,36 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
           <Button onClick={() => setOpenNewProj(false)}>{t('action_cancel', '取消')}</Button>
           <Button variant="contained" onClick={handleCreateProject} disabled={creatingStudioProj || !newProjName.trim()}>
             {creatingStudioProj ? t('action_creating', '创建中…') : t('action_create', '创建')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* 重命名作品对话框（2026-12-01） */}
+      <Dialog open={openRenameProj} onClose={() => setOpenRenameProj(false)}>
+        <DialogTitle>{t('studio_rename_proj_title', '重命名作品')}</DialogTitle>
+        <DialogContent sx={{ pt: 1 }}>
+          <StudioDialogError message={error} onClose={() => setError('')} />
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            {t('studio_rename_proj_hint',
+              '目录名、章节与大纲/人物/便签/统计都会一起改；改完后项目会以新名字出现。')}
+          </Typography>
+          <TextField
+            autoFocus
+            fullWidth
+            size="small"
+            label={t('studio_rename_proj_label', '新的作品名称')}
+            value={renameProjValue}
+            onChange={(e) => setRenameProjValue(e.target.value)}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setOpenRenameProj(false)}>{t('action_cancel', '取消')}</Button>
+          <Button
+            variant="contained"
+            onClick={() => { void handleRenameProject() }}
+            disabled={renamingProj || !renameProjValue.trim() || renameProjValue.trim() === currentProject}
+          >
+            {renamingProj ? t('action_renaming', '重命名中…') : t('action_rename', '重命名')}
           </Button>
         </DialogActions>
       </Dialog>

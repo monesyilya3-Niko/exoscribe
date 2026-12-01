@@ -670,4 +670,29 @@ describe('WritingWorkbench - 沉浸式创作室与多空间闭环', () => {
     confirmSpy.mockRestore()
     delete (writingApi as Record<string, unknown>).deleteProject
   })
+  it('可重命名当前作品：确认后调用接口并选中新名字（2026-12-01）', async () => {
+    // 此前改名只能「新建项目 + 手动搬文件」，书稿一多等于做不到。
+    const mockRenameProject = vi.fn().mockResolvedValue({
+      renamed: true, oldName: 'p1', newName: '新书名', id: '新书名', updated: {},
+    })
+    ;(writingApi as Record<string, unknown>).renameProject = mockRenameProject
+
+    render(<WritingWorkbench />)
+    await waitFor(() => {
+      expect(mockProjects).toHaveBeenCalled()
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /重命名作品/ }))
+    const input = await screen.findByLabelText('新的作品名称')
+    fireEvent.change(input, { target: { value: '新书名' } })
+    fireEvent.click(screen.getByRole('button', { name: '重命名' }))
+
+    await waitFor(() => {
+      expect(mockRenameProject).toHaveBeenCalledWith('p1', '新书名')
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    delete (writingApi as Record<string, unknown>).renameProject
+  })
 })

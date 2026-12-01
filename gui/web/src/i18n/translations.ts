@@ -1750,6 +1750,34 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
   studio_chain_climax: { 'zh-CN': '回收: 第 {n} 章', 'en-US': 'Payoff: ch. {n}' },
   studio_ref_chain: { 'zh-CN': '引用暗线到正文', 'en-US': 'Insert Subplot into Text' },
   studio_inject_hint: { 'zh-CN': '从拆书模型中注入 voice 与题材规范，快速给当前章节注入叙事声线：', 'en-US': 'Inject voice and genre rules from a dissected model to set the narrative voice quickly:' },
+  studio_btn_rename_project: {
+    'zh-CN': '重命名作品',
+    'en-US': 'Rename project',
+  },
+  studio_rename_proj_title: {
+    'zh-CN': '重命名作品',
+    'en-US': 'Rename project',
+  },
+  studio_rename_proj_hint: {
+    'zh-CN': '目录名、章节与大纲/人物/便签/统计都会一起改；改完后项目会以新名字出现。',
+    'en-US': 'The folder, chapters, outlines, characters, notes and stats are all renamed together.',
+  },
+  studio_rename_proj_label: {
+    'zh-CN': '新的作品名称',
+    'en-US': 'New project name',
+  },
+  studio_renamed_toast: {
+    'zh-CN': '作品已重命名为《{name}》',
+    'en-US': 'Renamed to "{name}"',
+  },
+  action_rename: {
+    'zh-CN': '重命名',
+    'en-US': 'Rename',
+  },
+  action_renaming: {
+    'zh-CN': '重命名中…',
+    'en-US': 'Renaming…',
+  },
   studio_btn_delete_project: {
     'zh-CN': '删除作品',
     'en-US': 'Delete project',
