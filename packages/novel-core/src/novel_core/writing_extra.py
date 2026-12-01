@@ -84,6 +84,27 @@ _CJK_CHAR_RE = re.compile(
 _EN_WORD_RE = re.compile(r"\b[a-zA-Z0-9]+(?:[-'][a-zA-Z0-9]+)*\b")
 
 
+def export_word_count(text: str) -> int:
+    """导出字数口径（**所有导出格式必须共用**）。
+
+    2026-12-01 实测缺陷：同一本书导出 txt 报 187,027 字、md/docx 报 187,015、
+    shunn 只报 165,013。原因是各导出器用了两套统计：
+    - ``count_words``：去空白后的全部字符数（含标点）= 中文网文/番茄起点惯例
+    - ``count_words_i18n(auto)``：CJK 字符数 + 西文单词数（**不含标点**）
+
+    用户在导出面板看到的"字数"会随格式跳变，误以为导出丢了内容。
+    现在统一：
+    - 中文作品按网文惯例（去空白字符数）
+    - 西文作品按单词数
+
+    判断依据是文本主导语言，与 ``export_project_epub`` 原有逻辑一致。
+    """
+    stats = count_words_i18n(text, mode="auto")
+    if stats.get("primary_language") == "en":
+        return int(stats.get("en_words") or 0)
+    return count_words(text)
+
+
 def count_words_i18n(text: str, mode: str = "auto") -> dict[str, Any]:
     """多语言 / 跨语种自适应字数与阅读时长统计引擎（Exoscribe 双语核心底座）。
 
@@ -1608,7 +1629,7 @@ def export_project_txt(project: str) -> dict[str, Any]:
     body = "\n\n".join(parts)
     filename = f"{project}-全书导出-{date.today().isoformat()}.txt"
     return {"filename": filename, "content": body, "format": "txt",
-            "chapters": len(kept), "words": count_words(body),
+            "chapters": len(kept), "words": sum(export_word_count(c) for _, c in kept),
             "skipped": skipped}
 
 
@@ -1633,7 +1654,7 @@ def export_project_md(project: str) -> dict[str, Any]:
     ]
     total_words = 0
     for no, content in kept:
-        total_words += count_words(content)
+        total_words += export_word_count(content)
         first_line = content.split("\n", 1)[0].strip()
         # 章节文件若本身是 Markdown（`# 第1章`），首行要剥掉已有的 # 前缀，
         # 否则会输出 `## # 第1章`（2026-11-05）。
@@ -1700,7 +1721,7 @@ def export_project_docx(project: str) -> dict[str, Any]:
 
         total_words = 0
         for no, content in _kept:
-            total_words += count_words(content)
+            total_words += export_word_count(content)
             first_line = re.sub(r"^#{1,6}\s*", "", content.split("\n", 1)[0].strip()).strip()
             looks_like_title = bool(first_line) and len(first_line) <= 60 and "。" not in first_line and "，" not in first_line
             if looks_like_title:
@@ -1825,7 +1846,7 @@ def export_project_epub(project: str) -> dict[str, Any]:
         total_words = 0
 
         for no, content in _kept:
-            total_words += count_words_i18n(content, mode="auto")["total"] if is_en else count_words(content)
+            total_words += export_word_count(content)
             first_line = re.sub(r"^#{1,6}\s*", "", content.split("\n", 1)[0].strip()).strip()
             looks_like_title = bool(first_line) and len(first_line) <= 60 and "。" not in first_line and "，" not in first_line
             if looks_like_title:
@@ -1971,7 +1992,7 @@ def export_project_shunn(
         raise ServiceError(f"项目章节全部读取失败，无可导出内容: {project}", 400)
 
     for no, content in _kept:
-        total_words += count_words_i18n(content, mode="auto")["total"]
+        total_words += export_word_count(content)
         first_line = re.sub(r"^#{1,6}\s*", "", content.split("\n", 1)[0].strip()).strip()
         looks_like_title = bool(first_line) and len(first_line) <= 60 and "。" not in first_line and "，" not in first_line
         if looks_like_title:

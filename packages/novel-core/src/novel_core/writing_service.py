@@ -294,6 +294,11 @@ def create_project(name: str) -> dict[str, Any]:
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in clean):
         raise ServiceError("项目名不能包含控制字符", 400)
     if clean in (".", "..") or not _PROJECT_ID_RE.match(clean):
+        # 2026-12-01：原文案只说「不能包含 / 或 \」，但正则 `[^\s/\\]+` 同时禁止
+        # **空白字符**。用户输入「我的 小说」得到的是「不能包含 / 或 \」，
+        # 完全对不上输入，只能瞎试。这里如实列出被拒原因。
+        if any(ch.isspace() for ch in clean):
+            raise ServiceError("项目名不能包含空格或其它空白字符（可用下划线替代）", 400)
         raise ServiceError("项目名不能包含 / 或 \\", 400)
     if clean == "default":
         raise ServiceError("default 为 CLI 只读保留项目，不能新建", 400)
