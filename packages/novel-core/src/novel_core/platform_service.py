@@ -193,6 +193,24 @@ def get_platform(platform_id: str) -> dict[str, Any]:
     return {"id": platform_id, **PLATFORMS[platform_id]}
 
 
+def platform_char_count(text: str) -> int:
+    """平台口径字数：**去空白字符数**（与导出 / 写作统计一致）。
+
+    2026-12-01 实测缺陷：合规检查与签约诊断原先用 ``len(text)``——把换行与
+    缩进空白都算进字数。于是只要多敲空行，就能把明显不够字数的短章顶过平台
+    下限：
+
+        番茄下限 1500：len=1550（可见内容仅 1200）→ compliant=True
+        Webnovel 下限 1200：len=1250（可见内容仅 942）→ compliant=True
+
+    而平台侧按真实字数判，用户会拿着"已合规"的稿子被拒。改为与本产品其它
+    字数统计同一口径（``writing_extra.count_words``）。
+    """
+    from . import writing_extra
+
+    return writing_extra.count_words(text)
+
+
 def check_chapter_compliance(platform_id: str, chapter_text: str,
                               chapter_title: str = "") -> dict[str, Any]:
     """检查章节是否符合平台要求。"""
@@ -206,7 +224,7 @@ def check_chapter_compliance(platform_id: str, chapter_text: str,
         raise ServiceError("chapter_title 必须为字符串", 400)
     p = PLATFORMS[platform_id]
 
-    char_count = len(chapter_text)
+    char_count = platform_char_count(chapter_text)
     issues = []
 
     # 字数检查
@@ -300,7 +318,7 @@ def diagnose_chapter(platform_id: str, chapter_text: str,
         c_num = 1
 
     p = PLATFORMS[platform_id]
-    char_count = len(chapter_text)
+    char_count = platform_char_count(chapter_text)
     score = 100
     veto_risks: list[str] = []
     actionable_fixes: list[str] = []
@@ -523,8 +541,8 @@ def format_chapter(platform_id: str, chapter_num: int, title: str,
         "platform_id": platform_id,
         "formatted_title": formatted_title,
         "full_chapter": full_chapter,
-        "char_count": len(full_chapter),
-        "content_char_count": len(content),
+        "char_count": platform_char_count(full_chapter),
+        "content_char_count": platform_char_count(content),
     }
 
 

@@ -459,27 +459,42 @@ class TestLibraryCache(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 500)
 
     def test_cache_actually_hits(self):
-        """性能守卫：重复调用不得重复解析。
+        """性能守卫：重复调用不得重复读盘解析。
 
-        造一个够大的库文件让解析成本可见，再断言冷调用比热调用慢得多。
+        2026-12-01：原实现用**墙钟比值**断言（冷调用 > 热调用 ×10）。
+        机器有负载时（全量跑从 100s 涨到 223s 那一轮）单次调度抖动就能让
+        比值跌破 10x，测试随机变红——而缓存其实完全正常。
+        墙钟比值测的是机器，不是代码。
+
+        现在改为**确定性**断言：给 Path.read_text 挂计数器，冷调用必须读
+        1 次（真正解析一次），随后 20 次热调用必须读 **0** 次。
+        这才是「不重复解析」这个不变量的直接证据。
         """
-        import time
+        from unittest import mock
+
         big = {"total_count": 5000, "hooks": [
             {"id": f"h{i}", "name": f"钩子{i}", "desc": "说明" * 30} for i in range(5000)]}
         self._write_lib("hook-library.json", big)
         services.invalidate_library_cache()
-        t0 = time.perf_counter()
-        services.get_hooks()
-        cold = time.perf_counter() - t0
-        t0 = time.perf_counter()
-        for _ in range(20):
+
+        real_read_text = Path.read_text
+        reads: list[str] = []
+
+        def counting_read_text(self, *args, **kwargs):
+            reads.append(self.name)
+            return real_read_text(self, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", counting_read_text):
             services.get_hooks()
-        warm = (time.perf_counter() - t0) / 20
-        self.assertGreater(
-            cold, warm * 10,
-            f"库缓存未生效：冷 {cold*1000:.2f}ms 热 {warm*1000:.3f}ms，"
-            f"倍数仅 {cold/max(warm,1e-9):.1f}x（应 >10x）",
-        )
+            cold_reads = len(reads)
+            for _ in range(20):
+                services.get_hooks()
+            warm_reads = len(reads) - cold_reads
+
+        self.assertEqual(cold_reads, 1,
+                         f"冷调用应读盘 1 次，实际 {cold_reads} 次")
+        self.assertEqual(warm_reads, 0,
+                         f"热调用仍在读盘 {warm_reads} 次——库缓存未生效（每次都重新解析）")
 
 
 if __name__ == "__main__":
