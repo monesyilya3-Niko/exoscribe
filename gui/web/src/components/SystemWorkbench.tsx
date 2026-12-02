@@ -16,7 +16,7 @@ import { copyToClipboard } from '../utils/clipboard'
 import ModelManager from './ModelManager'
 import { friendlyError } from '../api/client'
 import { useI18n } from '../state/I18nContext'
-import { useApp } from '../state/AppContext'
+import { useAppOptional } from '../state/AppContext'
 
 export function requestSystemTab(tabIndex: number): void {
   try {
@@ -239,44 +239,105 @@ function SystemStatusPanel() {
           该怎么连——地址、令牌、命令全靠翻文档。这里摊在界面上，可一键复制。
           刻意只展示、不提供「自动配置」：Agent 通常跑在别的进程/机器上。 */}
       <Paper sx={{ p: 2, mb: 2 }}>
-        <Typography variant="subtitle2" gutterBottom>
-          {t('system_agent_title', 'Agent 接入（终端版）')}
-        </Typography>
-        {agentInfo ? (
-          <>
-            <Typography variant="body2">
-              {t('system_agent_base_url', '服务地址：')}
-              <code>{String(agentInfo.baseUrl ?? '')}</code>
-              <Button size="small" sx={{ ml: 1 }}
-                onClick={() => handleCopy(String(agentInfo.baseUrl ?? ''))}>
-                {t('system_agent_copy', '复制')}
-              </Button>
-            </Typography>
-            <Typography variant="body2">
-              {t('system_agent_token', '访问令牌：')}
-              {agentInfo.tokenRequired
-                ? t('system_agent_token_on', '已启用（Agent 需带 NOVEL_LAB_TOKEN）')
-                : t('system_agent_token_off', '未启用（仅本机可访问）')}
-            </Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-              {t('system_agent_shared',
-                '两版共用数据目录：{dir}（Agent 处理的结果，刷新桌面端即可见）',
-                { dir: String(agentInfo.dataDir ?? '') })}
-            </Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-              {t('system_agent_cmds', '在终端执行：')}
-            </Typography>
-            {((agentInfo.commands ?? []) as { id: string; label: string; command: string; desc: string }[]).map((c) => (
-              <Box key={c.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5 }}>
-                <code style={{ flex: 1 }}>{c.command}</code>
-                <Typography variant="caption" color="text.secondary">{c.desc}</Typography>
-                <Button size="small" onClick={() => handleCopy(c.command)}>
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 1 }}>
+          <Typography variant="subtitle2">
+            {t('system_agent_title', 'Agent 接入（终端版）')}
+          </Typography>
+          {agentInfo && Boolean(agentInfo.agentVersion ?? agentInfo.agent_version) && (
+            <Chip
+              size="small"
+              variant="outlined"
+              label={t('system_agent_version', 'Agent 版本：v{version}', {
+                version: String(agentInfo.agentVersion ?? agentInfo.agent_version),
+              })}
+            />
+          )}
+          {agentInfo && (agentInfo.serviceWritten ?? agentInfo.service_written) !== undefined && (
+            <Chip
+              size="small"
+              color={(agentInfo.serviceWritten ?? agentInfo.service_written) ? 'success' : 'default'}
+              variant="outlined"
+              label={(agentInfo.serviceWritten ?? agentInfo.service_written)
+                ? t('system_agent_service_ready', '发现文件已就绪')
+                : t('system_agent_service_missing', '未写入 service.json')}
+            />
+          )}
+        </Box>
+        {agentInfo ? (() => {
+          const authMode = String(agentInfo.authMode ?? agentInfo.auth_mode ?? '')
+          const tokenRequired = Boolean(agentInfo.tokenRequired ?? agentInfo.token_required)
+          const tokenLabel = (authMode === 'env_token' || (!authMode && tokenRequired))
+            ? t('system_agent_token_on', '已启用（Agent 需带 NOVEL_LAB_TOKEN）')
+            : authMode === 'desktop_auto'
+              ? t('system_agent_token_desktop_auto', '已启用桌面自动签发（写入本地 service.json，CLI / MCP 自动读取，无需手动配置）')
+              : t('system_agent_token_off', '未启用（仅本机可访问）')
+          const mcp = (agentInfo.mcp ?? null) as Record<string, unknown> | null
+          const mcpConfig = mcp ? (mcp.configJson ?? mcp.config_json) : null
+          const mcpJson = mcpConfig ? JSON.stringify(mcpConfig, null, 2) : ''
+          return (
+            <>
+              <Typography variant="body2">
+                {t('system_agent_base_url', '服务地址：')}
+                <code style={{ wordBreak: 'break-all' }}>
+                  {String(agentInfo.baseUrl ?? agentInfo.base_url ?? '')}
+                </code>
+                <Button size="small" sx={{ ml: 1 }}
+                  onClick={() => handleCopy(String(agentInfo.baseUrl ?? agentInfo.base_url ?? ''))}>
                   {t('system_agent_copy', '复制')}
                 </Button>
-              </Box>
-            ))}
-          </>
-        ) : (
+              </Typography>
+              <Typography variant="body2">
+                {t('system_agent_token', '访问令牌：')}
+                {tokenLabel}
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                {t('system_agent_shared',
+                  '两版共用数据目录：{dir}（Agent 处理的结果，刷新桌面端即可见）',
+                  { dir: String(agentInfo.dataDir ?? agentInfo.data_dir ?? '') })}
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+                {t('system_agent_cmds', '在终端执行：')}
+              </Typography>
+              {((agentInfo.commands ?? []) as { id: string; label: string; command: string; desc: string }[]).map((c) => (
+                <Box key={c.id} sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, mt: 0.5 }}>
+                  <code style={{ flex: 1, minWidth: 0, wordBreak: 'break-all' }}>{c.command}</code>
+                  <Typography variant="caption" color="text.secondary">{c.desc}</Typography>
+                  <Button size="small" onClick={() => handleCopy(c.command)}>
+                    {t('system_agent_copy', '复制')}
+                  </Button>
+                </Box>
+              ))}
+              {mcpJson && (
+                <Box sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+                    <Typography variant="caption" sx={{ fontWeight: 600 }}>
+                      {t('system_agent_mcp_title', 'MCP 客户端接入配置（Claude / Cursor / Codex 等）')}
+                    </Typography>
+                    <Button size="small" onClick={() => handleCopy(mcpJson)}>
+                      {t('system_agent_copy_mcp', '复制 MCP 配置')}
+                    </Button>
+                  </Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
+                    {t('system_agent_mcp_desc', '将下方 JSON 放入客户端 mcpServers 配置，即可直接调用拆书、质检、扩写与导出工具：')}
+                  </Typography>
+                  <Box
+                    component="pre"
+                    sx={{
+                      m: 0,
+                      p: 1,
+                      borderRadius: 1,
+                      bgcolor: 'action.hover',
+                      fontSize: '0.75rem',
+                      overflowX: 'auto',
+                    }}
+                  >
+                    {mcpJson}
+                  </Box>
+                </Box>
+              )}
+            </>
+          )
+        })() : (
           <Typography variant="body2" color="text.secondary">
             {t('system_agent_unavailable', '暂时取不到 Agent 接入信息（服务端可能未更新）。')}
           </Typography>
@@ -401,12 +462,10 @@ function CompliancePanel() {
 // 设置
 // ---------------------------------------------------------------------------
 
-function tryUseApp(): { setWorkbench?: (k: unknown) => void } {
-  try { return useApp() as unknown as { setWorkbench: (k: unknown) => void } } catch { return {} }
-}
 function SettingsPanel() {
   const { t } = useI18n()
-  const { setWorkbench } = tryUseApp()
+  const app = useAppOptional()
+  const setWorkbench = app?.setWorkbench
   const [settings, setSettings] = useState<Record<string, unknown> | null>(null)
   const [error, setError] = useState('')
 

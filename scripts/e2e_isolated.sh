@@ -80,6 +80,7 @@ fi
 # 服务与 Playwright 都只允许使用沙箱数据；仓库 config/ 不得再作为密钥回落源。
 # 必须在 rsync --delete 之后创建 data/，否则同步会把预置目录当额外文件删除。
 export XUAN_DATA_DIR="$WORK/data"
+export NOVEL_LAB_DATA_DIR="$WORK/data"
 mkdir -p "$XUAN_DATA_DIR/config"
 cat >"$XUAN_DATA_DIR/config/models.json" <<'JSON'
 {

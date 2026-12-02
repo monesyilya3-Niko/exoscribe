@@ -21,7 +21,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 # 运行时源码范围（相对 ROOT）。新增顶层目录时在此登记。
-RUNTIME_DIRS = ("scripts", "gui", "packages/novel-core/src")
+RUNTIME_DIRS = (
+    "scripts",
+    "gui",
+    "packages/novel-core/src",
+    "packages/novel-desktop/src",
+    "packages/novel-cli/src",
+)
 
 # 铁律三豁免：前端工具链与构建产物。
 EXEMPT_PREFIXES = ("gui/web/",)
@@ -107,10 +113,20 @@ class StdlibOnlyGuard(unittest.TestCase):
         # 函数级直连全部漏网。2026-09-28 收紧。）
         stdlib = set(sys.stdlib_module_names)
         offenders: list[str] = []
+        guarded_prefixes = (
+            "gui/",
+            "packages/novel-core/src/novel_core/",
+            "packages/novel-desktop/src/novel_desktop/",
+            "packages/novel-cli/src/novel_cli/",
+        )
+        exempt_adapter = {
+            "gui/engine_adapter.py",
+            "packages/novel-core/src/novel_core/engine_adapter.py",
+        }
         for path in _iter_py_files():
             rel = path.relative_to(ROOT).as_posix()
-            if not rel.startswith("gui/") or rel == "gui/engine_adapter.py":
-                continue  # 依赖方向约束的是 gui 层；engine_adapter 是唯一例外
+            if not rel.startswith(guarded_prefixes) or rel in exempt_adapter:
+                continue  # 依赖方向约束的是服务/外壳/CLI 层；engine_adapter 是唯一例外
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
             for mod in _all_imports(tree) - stdlib:
                 if (ROOT / "scripts" / f"{mod}.py").is_file():
@@ -118,7 +134,7 @@ class StdlibOnlyGuard(unittest.TestCase):
         self.assertEqual(offenders, [], "依赖方向违规（gui 层 import scripts/ 模块）：\n" + "\n".join(offenders))
 
     def test_only_db_layer_imports_sqlite3(self) -> None:
-        """AGENTS.md §2：`gui/db.py` 是唯一 import sqlite3 的层。
+        """AGENTS.md §2：`gui/db.py`（现 `novel_core/db.py`）是唯一 import sqlite3 的层。
 
         2026-10-11 实修：essence_service.py 曾为类型标注 `sqlite3.Row` 直接
         import sqlite3，构成对该约束的违反——而此前**没有任何测试守卫**它
@@ -130,9 +146,19 @@ class StdlibOnlyGuard(unittest.TestCase):
         里提到 sqlite3 属正常描述。
         """
         offenders: list[str] = []
+        guarded_prefixes = (
+            "gui/",
+            "packages/novel-core/src/novel_core/",
+            "packages/novel-desktop/src/novel_desktop/",
+            "packages/novel-cli/src/novel_cli/",
+        )
+        exempt_db = {
+            "gui/db.py",
+            "packages/novel-core/src/novel_core/db.py",
+        }
         for path in _iter_py_files():
             rel = path.relative_to(ROOT).as_posix()
-            if not rel.startswith("gui/") or rel == "gui/db.py":
+            if not rel.startswith(guarded_prefixes) or rel in exempt_db:
                 continue  # db.py 是唯一例外
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
             for node in ast.walk(tree):

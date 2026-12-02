@@ -295,12 +295,25 @@ describe('SystemWorkbench Agent 接入信息', () => {
       baseUrl: 'http://127.0.0.1:8123',
       port: 8123,
       tokenRequired: false,
+      authMode: 'desktop_auto',
+      serviceWritten: true,
+      agentVersion: '1.4.0',
       dataDir: '/data/暮冬念春',
       dataDirShared: true,
       commands: [
         { id: 'health', label: '探活', command: 'novel health', desc: '确认能连上' },
         { id: 'books', label: '书籍', command: 'novel books', desc: '列出书库' },
       ],
+      mcp: {
+        transport: 'stdio',
+        command: 'novel',
+        args: ['mcp'],
+        configJson: {
+          mcpServers: {
+            'novel-lab': { command: 'novel', args: ['mcp'] },
+          },
+        },
+      },
     } as any)
 
     render(<SystemWorkbench />)
@@ -309,6 +322,11 @@ describe('SystemWorkbench Agent 接入信息', () => {
       expect(screen.getByText('http://127.0.0.1:8123')).toBeInTheDocument()
       expect(screen.getByText('novel health')).toBeInTheDocument()
       expect(screen.getByText('novel books')).toBeInTheDocument()
+      expect(screen.getByText(/桌面自动签发/)).toBeInTheDocument()
+      expect(screen.getByText('发现文件已就绪')).toBeInTheDocument()
+      expect(screen.getByText('Agent 版本：v1.4.0')).toBeInTheDocument()
+      expect(screen.getByText(/MCP 客户端接入配置/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '复制 MCP 配置' })).toBeInTheDocument()
       // 两版共用数据目录要写清楚，否则用户不知道 Agent 的成果在哪看
       expect(screen.getByText(/\/data\/暮冬念春/)).toBeInTheDocument()
     })
@@ -320,12 +338,42 @@ describe('SystemWorkbench Agent 接入信息', () => {
     } as any)
     vi.mocked(systemApi.agentInfo).mockResolvedValue({
       baseUrl: 'http://127.0.0.1:8000', port: 8000,
-      tokenRequired: true, dataDir: '/d', commands: [],
+      tokenRequired: true, authMode: 'env_token', dataDir: '/d', commands: [],
     } as any)
 
     render(<SystemWorkbench />)
     await waitFor(() => {
       expect(screen.getByText(/已启用（Agent 需带 NOVEL_LAB_TOKEN）/)).toBeInTheDocument()
+    })
+  })
+
+  it('无令牌且在 en-US 下正确展示禁用提示与英文 MCP 配置文案', async () => {
+    vi.mocked(systemApi.status).mockResolvedValue({
+      disk: {}, counts: {}, model: {}, paths: {},
+    } as any)
+    vi.mocked(systemApi.agentInfo).mockResolvedValue({
+      baseUrl: 'http://127.0.0.1:8000',
+      port: 8000,
+      tokenRequired: false,
+      authMode: 'none',
+      serviceWritten: false,
+      dataDir: '/d',
+      commands: [],
+      mcp: {
+        configJson: { mcpServers: { 'novel-lab': { command: 'novel', args: ['mcp'] } } },
+      },
+    } as any)
+
+    render(
+      <I18nProvider initialLocale="en-US">
+        <SystemWorkbench />
+      </I18nProvider>
+    )
+    await waitFor(() => {
+      expect(screen.getByText('Agent Access (terminal edition)')).toBeInTheDocument()
+      expect(screen.getByText(/disabled \(loopback access only\)/)).toBeInTheDocument()
+      expect(screen.getByText('service.json not written')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Copy MCP Config' })).toBeInTheDocument()
     })
   })
 

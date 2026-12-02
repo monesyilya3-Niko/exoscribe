@@ -215,7 +215,7 @@ class TestUiSmokeSubtabs(unittest.TestCase):
         chrome_only = (
             "暮冬念春 全功能工作台 进阶 中 搜索… Ctrl+K 创作 首页 分析拆书 辅助写作 "
             "质量检验 更多工具 资产库 高级功能 管理 系统 设置 管理后台 帮助 帮助中心 "
-            "v1.3.1 空闲 请先导入书籍 导入 原文阅读 进度 批次明细 结果"
+            "v9.9.9 空闲 请先导入书籍 导入 原文阅读 进度 批次明细 结果"
         )
         residual = ui_smoke._strip_chrome(chrome_only, ["导入", "原文阅读", "进度", "批次明细", "结果"])
         self.assertLess(len(residual), 8,

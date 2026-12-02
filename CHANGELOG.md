@@ -2,6 +2,34 @@
 
 本文件记录面向用户的显著变更。版本发布由 `.github/workflows/release.yml` 驱动：推送 `v*` tag 即从 Conventional Commits 自动生成发布说明。
 
+## [1.4.0] - 2026-12-01（双产品协同升级：Agent CLI / MCP + 桌面端体验强化）
+
+本版在三包单仓架构（`novel-core` / `novel-desktop` / `novel-cli`）基础上，全面打通 **Agent 版终端/MCP 接口** 与 **人类桌面/Web 工作台** 的全业务闭环与生命周期协同。
+
+### Added — Agent 版（`novel-cli`）全业务命令面与零依赖 MCP 服务
+
+- **全业务 CLI 命令扩展（9 → 26 条顶层命令）**：
+  - `capabilities`：机器可读自发现清单，一次返回全部 CLI 命令与 MCP 工具目录及当前服务连接状态。
+  - 拆书流水线：`import`、`book`、`analyze`（支持 `offline`/`start`/`full` 与 `--wait`）、`results`、`reports`（支持列举/读取/`--generate`）、`asset`。
+  - 质检与创作诊断：`check`（单章/全书/四层十二维 `--qc --wait`）、`deslop`、`poison`、`constitution`、`tension`、`words`（均支持 `--text` / `--file` / `--stdin` 及 UTF-16/UTF-8-BOM/GB18030/GBK 自动解码）。
+  - 多平台与精华库：`platform`（`list`/`check`/`diagnose`/`format`）、`essence`（`stats`/`books`/`book`/`assets`/`adopt`/`adopt-book`）。
+  - 写作项目协同：`project`（`list`/`create`/`rename`/`delete`/`chapters`/`read`/`write`/`delete-chapter`/`export`），其中 `export --out` 支持将 `txt`、`md`、`shunn` 及 Base64 编码的 `docx`、`epub` 直接落盘为目标文件。
+  - `api --body` 支持内联 JSON、`@file.json` 与 `-`（stdin）。
+- **零依赖 MCP stdio 服务器（`novel mcp` / `python -m novel_cli mcp`）**：
+  - 100% Python 标准库 JSON-RPC 2.0 实现，自动适配换行 JSON（JSONL）与 `Content-Length` 帧。
+  - 暴露 16 个开箱即用 MCP 工具（`novel_health`、`novel_books_list`、`novel_import_book`、`novel_analyze_offline`、`novel_book_results`、`novel_assets_list`、`novel_essence_search`、`novel_quality_check`、`novel_deslop`、`novel_poison_check`、`novel_constitution_check`、`novel_platform_diagnose`、`novel_tension_analysis`、`novel_writing_projects`、`novel_writing_save_chapter`、`novel_api_request`）。
+
+### Changed — 桌面端 Agent 接入协同与创作室交互优化
+
+- **`/api/system/agent-info` 与系统工作台 UI 升级**：新增精确 `auth_mode`（`env_token` / `desktop_auto` / `none`）、`managed_by`、`service_written`、`agent_version`（动态读取 `novel_core.__version__`）、`capabilities` 与 `mcp` 快捷命令，以及一键复制的 MCP `mcpServers` JSON 配置卡片与中英文翻译。
+- **创作室重命名选区修复**：`WritingWorkbench` 在重命名作品后同步传入新项目 ID 至 `loadProjects`，消除 MUI `<Select>` 瞬态越界警告；`WritingWorkbench.test.tsx` 同步覆盖动态列表返回。
+- **数据目录与隔离机制收口**：统一以 `NOVEL_LAB_DATA_DIR` > `XUAN_DATA_DIR` 为数据根目录，将 `novel_core.config.agent_token_file()` 改为动态解析函数，消除导入期路径快照泄漏；`scripts/llm_client.py` 同步跟随。
+
+### Fixed — 服务生命周期、跨平台信号与 CI 门禁
+
+- **服务生命周期加固**：`novel serve` 透传 `NOVEL_LAB_HOST` 与 `NOVEL_LAB_MANAGED_BY=novel-cli`、优先运行清理并完整采纳子进程写出的 `service.json` 与自动签发令牌（输出仍对密钥脱敏）；`novel stop` 保护桌面端进程（`managed_by == "desktop"` 须显式 `--force`）并在 Windows 使用凭据校验停机信号文件 / POSIX `SIGTERM` 优雅退场；`novel_desktop.server` 与 `launch` 安装幂等关闭与信号处理。
+- **CI 门禁全绿修复**：补全 `pyproject.toml` Ruff 一方包与 `src` 根配置、重构 `SystemWorkbench` Hook 调用消除 ESLint `rules-of-hooks` 报错、将 `devtools/ui_smoke.py` 版本号剥离正则通用化（替代硬编码版本号）。
+
 ## [1.3.1] - 2026-11-25（真实模型链路修复）
 
 本版的核心是**用真实模型网关做端到端实测**，修掉九个「自动化测试全绿、真实链路却不可用」的缺陷。1.3.0 的整修内容随本版一并发布（此前未发版）。

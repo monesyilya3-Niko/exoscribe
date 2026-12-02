@@ -4229,9 +4229,25 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': '已启用（Agent 需带 NOVEL_LAB_TOKEN）',
     'en-US': 'enabled (Agent must send NOVEL_LAB_TOKEN)',
   },
+  system_agent_token_desktop_auto: {
+    'zh-CN': '已启用桌面自动签发（写入本地 service.json，CLI / MCP 自动读取，无需手动配置）',
+    'en-US': 'desktop auto-handshake (written to local service.json; CLI / MCP reads it automatically)',
+  },
   system_agent_token_off: {
     'zh-CN': '未启用（仅本机可访问）',
     'en-US': 'disabled (loopback access only)',
+  },
+  system_agent_service_ready: {
+    'zh-CN': '发现文件已就绪',
+    'en-US': 'Discovery file ready',
+  },
+  system_agent_service_missing: {
+    'zh-CN': '未写入 service.json',
+    'en-US': 'service.json not written',
+  },
+  system_agent_version: {
+    'zh-CN': 'Agent 版本：v{version}',
+    'en-US': 'Agent version: v{version}',
   },
   system_agent_shared: {
     'zh-CN': '两版共用数据目录：{dir}（Agent 处理的结果，刷新桌面端即可见）',
@@ -4240,6 +4256,18 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
   system_agent_cmds: {
     'zh-CN': '在终端执行：',
     'en-US': 'Run in a terminal:',
+  },
+  system_agent_mcp_title: {
+    'zh-CN': 'MCP 客户端接入配置（Claude / Cursor / Codex 等）',
+    'en-US': 'MCP Client Configuration (Claude / Cursor / Codex)',
+  },
+  system_agent_mcp_desc: {
+    'zh-CN': '将下方 JSON 放入客户端 mcpServers 配置，即可直接调用拆书、质检、扩写与导出工具：',
+    'en-US': 'Add this JSON to your MCP client mcpServers config to call analysis, QC, writing, and export tools directly:',
+  },
+  system_agent_copy_mcp: {
+    'zh-CN': '复制 MCP 配置',
+    'en-US': 'Copy MCP Config',
   },
   system_agent_copy: {
     'zh-CN': '复制',

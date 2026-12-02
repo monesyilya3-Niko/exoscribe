@@ -26,6 +26,7 @@ class ServerDirectRunTest(unittest.TestCase):
         tmp_data = Path(tempfile.mkdtemp(prefix="srv_help_"))
         try:
             env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+            env["NOVEL_LAB_DATA_DIR"] = str(tmp_data)
             env["XUAN_DATA_DIR"] = str(tmp_data)
             proc = subprocess.run(
                 [sys.executable, str(_ROOT / "gui" / "server.py"), "--help"],

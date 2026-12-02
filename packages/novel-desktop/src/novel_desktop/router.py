@@ -29,6 +29,8 @@ RUNTIME: dict[str, Any] = {
     "port": 0,
     "token_required": False,
     "handshake": False,
+    "env_token": False,
+    "managed_by": "",
 }
 
 # ---------------------------------------------------------------------------
@@ -990,6 +992,7 @@ def _h_system_agent_info(_params: dict[str, Any], _body: dict[str, Any]) -> dict
     Agent 的地址/令牌/命令——只能靠翻文档。这里把它摊在界面上：真实监听地址、
     是否启用令牌、数据目录、可直接复制的命令清单。
     """
+    from novel_core import __version__ as core_version
     from novel_core import config
 
     host = str(RUNTIME.get("host") or "127.0.0.1")
@@ -997,6 +1000,14 @@ def _h_system_agent_info(_params: dict[str, Any], _body: dict[str, Any]) -> dict
     display_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
     base_url = f"http://{display_host}:{port}" if port else ""
     token_required = bool(RUNTIME.get("token_required"))
+    handshake = bool(RUNTIME.get("handshake"))
+    env_token = bool(RUNTIME.get("env_token"))
+    if env_token:
+        auth_mode = "env_token"
+    elif handshake:
+        auth_mode = "desktop_auto"
+    else:
+        auth_mode = "none"
     data_dir = str(config.STATE_ROOT)
 
     commands = [
@@ -1019,31 +1030,63 @@ def _h_system_agent_info(_params: dict[str, Any], _body: dict[str, Any]) -> dict
             "desc": "磁盘 / 数据库 / 模型配置",
         },
         {
+            "id": "capabilities",
+            "label": "能力清单",
+            "command": "novel capabilities",
+            "desc": "查看所有工具、文本检查与导出命令",
+        },
+        {
+            "id": "mcp",
+            "label": "MCP 服务",
+            "command": "novel mcp",
+            "desc": "以标准 MCP stdio 协议接入 AI 客户端",
+        },
+        {
             "id": "api",
             "label": "任意接口",
             "command": "novel api GET /api/overview",
             "desc": "逃生口：未封装成命令的接口也能直接调",
         },
     ]
+    mcp_snippet = {
+        "transport": "stdio",
+        "command": "novel",
+        "args": ["mcp"],
+        "dev_command": {
+            "command": "python",
+            "args": ["-m", "novel_cli", "mcp"],
+        },
+        "config_json": {
+            "mcpServers": {
+                "novel-lab": {
+                    "command": "novel",
+                    "args": ["mcp"],
+                }
+            }
+        },
+    }
     return ok({
         "base_url": base_url,
         "host": display_host,
         "port": port,
         "token_required": token_required,
-        "handshake": bool(RUNTIME.get("handshake")),
+        "auth_mode": auth_mode,
+        "handshake": handshake,
+        "managed_by": str(RUNTIME.get("managed_by") or ""),
         # Agent 接入（2026-12-01）：桌面/服务启动时会把持久 Agent 令牌写进
         # service.json，CLI 发现服务后自动读取，用户无需手工配置。
-        "agent_token_file": str(config.AGENT_TOKEN_FILE),
+        "agent_token_file": str(config.agent_token_file()),
         "service_file": str(config.STATE_ROOT / "service.json"),
         "service_written": bool(RUNTIME.get("service_file")),
         "data_dir": data_dir,
         "data_dir_shared": True,
-        "agent_version": "1.3.1",
+        "agent_version": core_version,
         "cli": {
             "command": "novel",
             "install_cmd": "pip install -e packages/novel-cli",
             "dev_hint": "set PYTHONPATH=packages\\novel-cli\\src",
         },
+        "mcp": mcp_snippet,
         "commands": commands,
     })
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -22,18 +23,10 @@ from .discovery import (
     stale_cleanup,
     write_service,
 )
+from .domain_commands import DOMAIN_COMMANDS
+from .io_utils import CommandError, load_json_value, resolve_service_info
 
 READY_TIMEOUT = 40.0
-
-
-class CommandError(Exception):
-    def __init__(self, message: str, *, kind: str = "runtime", exit_code: int = 1,
-                 hint: str = "") -> None:
-        super().__init__(message)
-        self.message = message
-        self.kind = kind
-        self.exit_code = exit_code
-        self.hint = hint
 
 
 def _is_repo_root(path: Path) -> bool:
@@ -100,27 +93,7 @@ def _client(args, root: Path) -> Client:
 
 
 def _resolve_info(args, root: Path) -> tuple[ServiceInfo, str]:
-    base_url = getattr(args, "base_url", None)
-    if base_url:
-        from urllib.parse import urlparse
-
-        parsed = urlparse(base_url if "://" in base_url else f"http://{base_url}")
-        return ServiceInfo(host=parsed.hostname or "127.0.0.1",
-                           port=parsed.port or 80), ""
-    stale_cleanup(root)
-    info = read_service(root)
-    if info is None:
-        raise CommandError(
-            f"未找到运行中的服务（数据目录 {root}）",
-            kind="service_unavailable", exit_code=3,
-            hint="先执行 `novel serve` 启动服务，或确认桌面版正在运行；"
-                 "也可用 --base-url 直接指定地址。")
-    if info.pid and not pid_alive(info.pid):
-        raise CommandError(
-            f"服务进程 {info.pid} 已退出",
-            kind="service_unavailable", exit_code=3,
-            hint="重新执行 `novel serve`。")
-    return info, ""
+    return resolve_service_info(args, root), ""
 
 
 # ---------------------------------------------------------------------------
@@ -134,8 +107,16 @@ def cmd_health(args, root: Path) -> tuple[Any, dict[str, Any]]:
     except ServiceUnavailable as exc:
         raise CommandError(str(exc), kind="service_unavailable", exit_code=3,
                            hint="服务描述文件存在但端口不通，可能正在启动或已崩溃。") from exc
-    info = read_service(root)
-    service_info = info.to_dict() if info else None
+    local_info = read_service(root)
+    base_url_arg = getattr(args, "base_url", None)
+    if (
+        base_url_arg
+        and local_info
+        and local_info.base_url.rstrip("/") != client.info.base_url.rstrip("/")
+    ):
+        service_info = None
+    else:
+        service_info = local_info.to_dict() if local_info else None
     if service_info and service_info.get("token"):
         # 凭据脱敏（2026-12-01）：health 的输出经常被贴进 issue/日志，
         # 原样打印 Agent 令牌等于把访问凭据公开。只保留「有令牌」这个事实。
@@ -173,18 +154,11 @@ def cmd_assets(args, root: Path) -> tuple[Any, dict[str, Any]]:
 
 
 def cmd_api(args, root: Path) -> tuple[Any, dict[str, Any]]:
-    """通用逃生口：任何 HTTP 接口都能直接打到。"""
+    """通用逃生口：任何 HTTP 接口都能直接打到（支持 --body @file 与 --body -）。"""
     method = (args.method or "GET").upper()
     body: dict[str, Any] | None = None
-    if getattr(args, "body", None):
-        try:
-            parsed = json.loads(args.body)
-        except ValueError as exc:
-            raise CommandError(f"--body 不是合法 JSON：{exc}", kind="usage",
-                               exit_code=2) from exc
-        if not isinstance(parsed, dict):
-            raise CommandError("--body 必须是 JSON 对象", kind="usage", exit_code=2)
-        body = parsed
+    if getattr(args, "body", None) is not None:
+        body = load_json_value(str(args.body), flag="--body", expected_types=(dict,))
     params = None
     if getattr(args, "query", None):
         params = {}
@@ -223,6 +197,16 @@ def cmd_doctor(args, root: Path) -> tuple[Any, dict[str, Any]]:
     return {"ok": ok, "version": __version__, "checks": checks}, {}
 
 
+def _is_spawned_service(info: ServiceInfo | None, proc_pid: int) -> bool:
+    """判断 service.json 是否由刚拉起的后端写入（兼容 Windows venv 嵌套子进程）。"""
+    return bool(
+        info is not None
+        and info.port > 0
+        and info.pid
+        and (info.pid == proc_pid or pid_alive(info.pid))
+    )
+
+
 def cmd_serve(args, root: Path) -> tuple[Any, dict[str, Any]]:
     """启动常驻服务（复用桌面端的 HTTP 服务，共用内核）。"""
     repo = find_repo_root()
@@ -232,12 +216,14 @@ def cmd_serve(args, root: Path) -> tuple[Any, dict[str, Any]]:
             kind="runtime", exit_code=1,
             hint="用 NOVEL_LAB_HOME 指向 novel-lab 源码目录。")
 
+    stale_cleanup(root)
     existing = read_service(root)
     if existing and existing.pid and pid_alive(existing.pid):
         raise CommandError(
             f"服务已在运行（pid={existing.pid}, {existing.base_url}）",
             kind="runtime", exit_code=1,
-            hint="如需重启，先停止该进程或删除 service.json。")
+            hint="如需重启，先执行 `novel stop` 或删除 service.json。")
+    clear_service(root)
 
     port = int(getattr(args, "port", 0) or 0) or _free_port()
     host = getattr(args, "host", None) or "127.0.0.1"
@@ -246,6 +232,8 @@ def cmd_serve(args, root: Path) -> tuple[Any, dict[str, Any]]:
     env = dict(os.environ)
     env["XUAN_DATA_DIR"] = str(root)
     env["NOVEL_LAB_DATA_DIR"] = str(root)
+    env["NOVEL_LAB_HOST"] = host
+    env["NOVEL_LAB_MANAGED_BY"] = "novel-cli"
     env["PYTHONIOENCODING"] = "utf-8"
     # 三包路径：以源码运行时桌面壳与内核都不在默认 sys.path 上
     extra_paths = [
@@ -268,16 +256,27 @@ def cmd_serve(args, root: Path) -> tuple[Any, dict[str, Any]]:
     log_path = root / "service.log"
     root.mkdir(parents=True, exist_ok=True)  # 数据目录可能尚未创建（首次 serve）
     log = open(log_path, "ab")  # noqa: SIM115 - 生命周期跟随子进程
-    proc = subprocess.Popen(cmd, cwd=str(repo), env=env, stdout=log, stderr=log)
+    popen_kw: dict[str, Any] = {
+        "cwd": str(repo),
+        "env": env,
+        "stdout": log,
+        "stderr": log,
+    }
+    if sys.platform == "win32":
+        popen_kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    proc = subprocess.Popen(cmd, **popen_kw)
 
-    info = ServiceInfo(host=host, port=port, pid=proc.pid,
-                       token_required=bool(token), started_at=now_iso(),
-                       version=__version__)
+    fallback_info = ServiceInfo(
+        host=host, port=port, pid=proc.pid,
+        token_required=bool(token), started_at=now_iso(),
+        version=__version__, token=token, managed_by="novel-cli",
+    )
 
-    # 等服务真正可用再宣告就绪——否则 Agent 紧接着的调用会失败
+    # 等服务真正可用再宣告就绪；优先采用子进程自己写入的 service.json
+    # （含真实监听端口与持久 Agent 令牌），绝不以空令牌覆盖它。
     deadline = time.monotonic() + READY_TIMEOUT
-    client = Client(info, token=token or None, timeout=3)
     last_error = ""
+    probe_info = fallback_info
     while time.monotonic() < deadline:
         if proc.poll() is not None:
             log.close()
@@ -286,8 +285,15 @@ def cmd_serve(args, root: Path) -> tuple[Any, dict[str, Any]]:
                 f"服务进程启动即退出（返回码 {proc.returncode}）",
                 kind="runtime", exit_code=1,
                 hint=f"查看日志 {log_path}")
+        srv_info = read_service(root)
+        if srv_info is not None and _is_spawned_service(srv_info, proc.pid):
+            probe_info = srv_info
+            probe_token = token or srv_info.token or None
+        else:
+            probe_info = fallback_info
+            probe_token = token or None
         try:
-            client.health(timeout=3)
+            Client(probe_info, token=probe_token, timeout=3).health(timeout=3)
             break
         except (ServiceUnavailable, ServiceError) as exc:
             last_error = str(exc)
@@ -301,10 +307,21 @@ def cmd_serve(args, root: Path) -> tuple[Any, dict[str, Any]]:
             kind="runtime", exit_code=1,
             hint=f"查看日志 {log_path}")
 
-    write_service(root, info)
-    ready = {"ready": True, "base_url": info.base_url, "pid": proc.pid,
-             "token_required": bool(token), "log": str(log_path),
-             "service_file": str(root / "service.json")}
+    final_info = read_service(root)
+    if final_info is None or not _is_spawned_service(final_info, proc.pid):
+        write_service(root, fallback_info)
+        final_info = fallback_info
+    ready = {
+        "ready": True,
+        "base_url": final_info.base_url,
+        "host": final_info.host,
+        "port": final_info.port,
+        "pid": final_info.pid or proc.pid,
+        "token_required": final_info.token_required,
+        "managed_by": final_info.managed_by or "novel-cli",
+        "log": str(log_path),
+        "service_file": str(root / "service.json"),
+    }
 
     if getattr(args, "detach", False):
         log.close()
@@ -316,34 +333,106 @@ def cmd_serve(args, root: Path) -> tuple[Any, dict[str, Any]]:
         sys.stdout.flush()
         proc.wait()
     except KeyboardInterrupt:
-        proc.terminate()
+        stop_fp: Path | None = None
         try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+            if sys.platform == "win32":
+                target_pid = int(final_info.pid or proc.pid or 0)
+                if target_pid > 0:
+                    stop_fp = _write_stop_signal(root, target_pid, final_info.token or token or "")
+                if not (target_pid > 0 and _wait_pid_exit(target_pid, 3.0)):
+                    proc.terminate()
+                    if target_pid > 0 and target_pid != proc.pid and pid_alive(target_pid):
+                        subprocess.run(["taskkill", "/PID", str(target_pid), "/F"],
+                                       capture_output=True, check=False)
+            else:
+                proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        finally:
+            if stop_fp is not None:
+                _clear_stop_signal(stop_fp)
     finally:
         log.close()
         clear_service(root)
-    return {"stopped": True, "pid": info.pid}, {}
+    return {"stopped": True, "pid": final_info.pid}, {}
+
+
+def _write_stop_signal(root: Path, pid: int, token: str) -> Path:
+    """写凭据校验停机信号文件（避免 Windows GenerateConsoleCtrlEvent 波及宿主控制台）。"""
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / f".stop.{int(pid)}"
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(token or "", encoding="utf-8")
+    os.replace(tmp, path)
+    return path
+
+
+def _clear_stop_signal(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _wait_pid_exit(pid: int, timeout_sec: float) -> bool:
+    deadline = time.monotonic() + timeout_sec
+    while time.monotonic() < deadline:
+        if not pid_alive(pid):
+            return True
+        time.sleep(0.1)
+    return not pid_alive(pid)
 
 
 def cmd_stop(args, root: Path) -> tuple[Any, dict[str, Any]]:
     info = read_service(root)
     if not info:
         raise CommandError("没有记录在案的服务", kind="runtime", exit_code=1)
+    force = bool(getattr(args, "force", False))
+    if info.managed_by == "desktop" and not force:
+        raise CommandError(
+            "当前运行的是桌面版服务（managed_by=desktop），默认拒绝停止以免中断桌面窗口",
+            kind="runtime", exit_code=1,
+            hint="如确需强制停止桌面版，请加 --force。",
+        )
     stopped = False
+    graceful = False
     if info.pid and pid_alive(info.pid):
+        stop_fp: Path | None = None
         try:
             if sys.platform == "win32":
-                subprocess.run(["taskkill", "/PID", str(info.pid), "/F"],
-                               capture_output=True, check=False)
+                if info.pid > 0 and info.pid != os.getpid():
+                    stop_fp = _write_stop_signal(root, info.pid, info.token or "")
+                    graceful = _wait_pid_exit(info.pid, 3.0)
+                if not graceful:
+                    subprocess.run(["taskkill", "/PID", str(info.pid)],
+                                   capture_output=True, check=False)
+                    graceful = _wait_pid_exit(info.pid, 1.5)
+                if not graceful:
+                    subprocess.run(["taskkill", "/PID", str(info.pid), "/F"],
+                                   capture_output=True, check=False)
+                    _wait_pid_exit(info.pid, 2.0)
+                stopped = not pid_alive(info.pid)
             else:
-                os.kill(info.pid, 15)
-            stopped = True
+                os.kill(info.pid, signal.SIGTERM)
+                graceful = _wait_pid_exit(info.pid, 3.0)
+                if not graceful:
+                    os.kill(info.pid, signal.SIGKILL)
+                    _wait_pid_exit(info.pid, 2.0)
+                stopped = not pid_alive(info.pid)
         except OSError as exc:
             raise CommandError(f"停止服务失败：{exc}", kind="runtime", exit_code=1) from exc
+        finally:
+            if stop_fp is not None:
+                _clear_stop_signal(stop_fp)
     clear_service(root)
-    return {"stopped": stopped, "pid": info.pid}, {}
+    return {
+        "stopped": stopped,
+        "pid": info.pid,
+        "managed_by": info.managed_by,
+        "graceful": graceful,
+    }, {}
 
 
 COMMANDS = {
@@ -356,6 +445,7 @@ COMMANDS = {
     "doctor": cmd_doctor,
     "serve": cmd_serve,
     "stop": cmd_stop,
+    **DOMAIN_COMMANDS,
 }
 
 

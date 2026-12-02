@@ -36,7 +36,7 @@ python -m gui.server --no-browser --port 8000
 ```
 
 > **Windows 系统提示**：请使用 `python` 而非部分系统下的空壳别名 `python3`。
-> 用户数据目录默认 `~/.local/share/暮冬念春`（Windows: `%LOCALAPPDATA%\暮冬念春`），可经 `XUAN_DATA_DIR` 环境变量重定向到沙箱目录。
+> 用户数据目录默认 `~/.local/share/暮冬念春`（Windows: `%LOCALAPPDATA%\暮冬念春`），优先经 `NOVEL_LAB_DATA_DIR`（兼容 `XUAN_DATA_DIR`）环境变量重定向到隔离目录。
 
 ---
 
@@ -481,6 +481,41 @@ curl -s "$B/api/admin/audit" -b "nl_admin_session=<sid>"
 | | `GET` | `/api/essence/books/{book_id}/export-beats` | 导出轻提纲节拍 |
 | | `POST` | `/api/essence/books/{book_id}/adopt-all` | 整书五维资产批量采纳 |
 | | `POST` | `/api/essence/constitution/check` | 小说宪法正典审查（角色声线/世界观违宪） |
+
+---
+
+## 5.5 首选接入：Agent 版命令行（`novel`）与 MCP stdio 服务
+
+除了直接调用 HTTP 接口，仓库内置纯标准库独立包 `packages/novel-cli`（零第三方依赖），自动完成服务发现、`service.json` 自动签发令牌读取、错误码归一与多编码文件读取：
+
+```bash
+# 1. 开发期安装或直接指定 PYTHONPATH
+pip install -e packages/novel-cli
+
+# 2. 查看全部 26 条命令与 16 个 MCP 工具能力清单
+novel capabilities
+
+# 3. 生命周期管理（与桌面端共存在同一数据目录）
+novel serve --detach           # 后台启动常驻服务并写 service.json
+novel health                   # 探活并打印 base_url
+novel stop                     # 仅停止由 novel serve 启动的服务（停桌面端需 --force）
+
+# 4. 全链路高频命令示例
+novel import /abs/path/book.txt
+novel analyze <book_id> --mode offline
+novel deslop --file chapter1.txt
+novel poison --file chapter1.txt
+novel check --file chapter1.txt --voice voice:campus-voice-card
+novel platform diagnose fanqie --file chapter1.txt
+novel essence assets --category style --genre xianxia
+novel project write 我的小说 1 --file chapter1.txt --title "第1章 初临"
+novel project export 我的小说 --format docx --out book.docx
+
+# 5. 启动零依赖 MCP stdio 服务器（支持 JSONL 与 Content-Length 帧，共 16 个工具）
+novel mcp
+```
+
+完整 CLI 参数、MCP 工具清单与退出码约定见 [packages/novel-cli/README.md](../packages/novel-cli/README.md)。
 
 ---
 

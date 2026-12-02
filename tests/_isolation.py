@@ -78,22 +78,26 @@ def _canonical_config_namespace() -> dict[str, Any]:
 
 
 def discover_data_path_constants() -> dict[str, Path]:
-    """内省 ``gui/config.py``，返回所有「位于项目根内」的模块级 Path 常量。
+    """内省 ``gui/config.py``，返回所有「位于项目根或用户数据目录内」的模块级 Path 常量。
 
     基于**定义期规范值**（非运行时被 patch 的值），排除下划线私有名与
     ``INFRASTRUCTURE_CONSTANTS``（代码布局，非数据目录）。
     """
     namespace = _canonical_config_namespace()
     root = namespace["ROOT_DIR"]
+    user_dir = namespace.get("_USER_DATA_DIR")
     found: dict[str, Path] = {}
     for name, value in namespace.items():
         if name.startswith("_") or name in INFRASTRUCTURE_CONSTANTS:
             continue
         if not isinstance(value, Path):
             continue
-        # 数据路径：项目根内，或已登记的用户数据目录（如 STATE_ROOT 已迁至
-        # %LOCALAPPDATA%/xuan，不在项目根内但仍需隔离）。
-        if value.is_relative_to(root) or name in DATA_PATH_CONSTANTS:
+        # 数据路径：项目根内、用户数据目录内（防未来新增用户目录常量漏登记），或已登记常量。
+        if (
+            value.is_relative_to(root)
+            or (isinstance(user_dir, Path) and value.is_relative_to(user_dir))
+            or name in DATA_PATH_CONSTANTS
+        ):
             found[name] = value
     return found
 
@@ -102,9 +106,9 @@ def discover_data_path_constants() -> dict[str, Path]:
 def isolate_paths(tmp_root: Path) -> Iterator[dict[str, Path]]:
     """把全部 ``DATA_PATH_CONSTANTS`` 重定向到 ``tmp_root/<常量名小写>``，退出还原并删除。
 
-    同时设置 ``XUAN_DATA_DIR = str(tmp_root)``，确保 ``scripts/llm_client.py`` 与
-    ``scripts/secret_store.py`` 等按环境变量解析用户数据目录的代码也完全隔离，不触碰
-    真实平台用户数据目录（如 ``%LOCALAPPDATA%\\暮冬念春``）。
+    同时设置 ``NOVEL_LAB_DATA_DIR`` 与 ``XUAN_DATA_DIR`` 为 ``str(tmp_root)``，
+    确保 ``scripts/llm_client.py`` 与 ``scripts/secret_store.py`` 等按环境变量
+    解析用户数据目录的代码也完全隔离，不触碰真实平台用户数据目录（如 ``%LOCALAPPDATA%\\暮冬念春``）。
 
     Yields:
         重定向前的原值映射（便于断言还原正确）。
@@ -112,7 +116,9 @@ def isolate_paths(tmp_root: Path) -> Iterator[dict[str, Path]]:
     tmp_root = Path(tmp_root)
     saved = {name: getattr(config, name) for name in DATA_PATH_CONSTANTS}
     saved_xuan = os.environ.get("XUAN_DATA_DIR")
+    saved_novel_lab = os.environ.get("NOVEL_LAB_DATA_DIR")
     os.environ["XUAN_DATA_DIR"] = str(tmp_root)
+    os.environ["NOVEL_LAB_DATA_DIR"] = str(tmp_root)
     for name in DATA_PATH_CONSTANTS:
         setattr(config, name, tmp_root / name.lower())
     _svc_mod = sys.modules.get("gui.services")
@@ -125,6 +131,10 @@ def isolate_paths(tmp_root: Path) -> Iterator[dict[str, Path]]:
             os.environ.pop("XUAN_DATA_DIR", None)
         else:
             os.environ["XUAN_DATA_DIR"] = saved_xuan
+        if saved_novel_lab is None:
+            os.environ.pop("NOVEL_LAB_DATA_DIR", None)
+        else:
+            os.environ["NOVEL_LAB_DATA_DIR"] = saved_novel_lab
         for name, value in saved.items():
             setattr(config, name, value)
         _svc_mod = sys.modules.get("gui.services")

@@ -37,7 +37,7 @@ class TestRollbackRecovery(unittest.TestCase):
     def setUp(self):
         self._tmp = Path(tempfile.mkdtemp(prefix="rollback_qa_"))
         self.addCleanup(lambda: __import__("shutil").rmtree(self._tmp, ignore_errors=True))
-        self.env = dict(os.environ, XUAN_DATA_DIR=str(self._tmp))
+        self.env = dict(os.environ, NOVEL_LAB_DATA_DIR=str(self._tmp), XUAN_DATA_DIR=str(self._tmp))
         self.db = self._tmp / "index.db"
 
     def _books(self) -> int:

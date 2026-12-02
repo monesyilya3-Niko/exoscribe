@@ -219,24 +219,26 @@ def cmd_reset_admin_password() -> int:
 
 @contextlib.contextmanager
 def _status_llm_scope():
-    """当测试把 novel.ROOT 重定向到临时沙箱且未显式设置 XUAN_DATA_DIR 时，同步隔离 llm_client。"""
+    """当测试把 novel.ROOT 重定向到临时沙箱且未显式设置数据目录 env 时，同步隔离 llm_client。"""
     import llm_client
 
     if (
         ROOT != _DEFAULT_ROOT
-        and not os.environ.get("XUAN_DATA_DIR")
+        and not (os.environ.get("NOVEL_LAB_DATA_DIR") or os.environ.get("XUAN_DATA_DIR"))
         and getattr(llm_client.resolve_models_file, "__module__", "") == llm_client.__name__
     ):
         old_cfg = llm_client.CONFIG_DIR
         old_models = llm_client.MODELS_FILE
         llm_client.CONFIG_DIR = ROOT / "config"
         llm_client.MODELS_FILE = ROOT / "config" / "models.json"
+        os.environ["NOVEL_LAB_DATA_DIR"] = str(ROOT)
         os.environ["XUAN_DATA_DIR"] = str(ROOT)
         try:
             yield llm_client
         finally:
             llm_client.CONFIG_DIR = old_cfg
             llm_client.MODELS_FILE = old_models
+            os.environ.pop("NOVEL_LAB_DATA_DIR", None)
             os.environ.pop("XUAN_DATA_DIR", None)
     else:
         yield llm_client

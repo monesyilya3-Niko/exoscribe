@@ -74,7 +74,7 @@ Agent ──► novel (CLI) ──HTTP──► 常驻服务 ──► novel-cor
   "port": 8000,
   "token_required": false,
   "started_at": "2026-11-30T10:00:00+08:00",
-  "version": "1.3.1"
+  "version": "1.4.0"
 }
 ```
 
@@ -115,7 +115,7 @@ CLI 对 Agent 的输出再包一层，保证**成功与失败同构、可直接 
 | **S2** | `packages/novel-core` 抽出：27 个模块（config/db/logging/migrations + 服务层整簇），`gui` 保留为兼容别名 | ✅ 完成 |
 | **S3a** | `packages/novel-desktop` 落地：`server` / `router` / `launch` 迁入，`gui/` 保留物理兼容层 | ✅ 完成 |
 | **S3b** | `gui/web`（前端源码 + dist）迁入 `novel-desktop` | ⏸ **评估后暂缓**（见下） |
-| **S4** | 桌面端「Agent 接入」面板：服务地址 / 令牌 / 可复制命令 | ✅ 完成 |
+| **S4** | 桌面端「Agent 接入」面板：服务地址 / `auth_mode` 令牌状态 / CLI 与 MCP JSON 一键复制 | ✅ 完成（含 v1.4.0 26 命令 + `novel mcp`） |
 | **S5** | 清理：`gui` 兼容别名退役，文档与 CI 切到新包名 | 待办 |
 
 ### 为什么 S3b 暂缓（2026-11-30 评估）

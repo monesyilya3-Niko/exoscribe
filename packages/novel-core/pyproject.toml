@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "novel-core"
-version = "1.3.1"
+version = "1.4.0"
 description = "暮冬念春 · 内核（数据层 / 服务层 / 引擎适配，零第三方依赖）"
 requires-python = ">=3.10"
 # 铁律三：内核零第三方依赖，只用标准库

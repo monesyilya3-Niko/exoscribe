@@ -36,6 +36,7 @@ for _pkg in ("novel-core", "novel-desktop", "novel-cli"):
         sys.path.insert(0, str(_src))
 
 import _isolation  # noqa: E402
+
 from novel_core import config  # noqa: E402
 from novel_desktop import server as desktop_server  # noqa: E402
 
@@ -80,8 +81,11 @@ class TestAgentTokenBridge(unittest.TestCase):
         self.assertTrue(data.get("token"), "service.json 必须带 Agent 令牌")
 
     def test_agent_token_file_persisted(self):
-        self.assertTrue(config.AGENT_TOKEN_FILE.is_file())
-        token = config.AGENT_TOKEN_FILE.read_text(encoding="utf-8").strip()
+        token_fp = config.agent_token_file()
+        self.assertTrue(token_fp.is_relative_to(self._tmp),
+                        f"agent_token_file() 未随 STATE_ROOT 隔离：{token_fp}")
+        self.assertTrue(token_fp.is_file())
+        token = token_fp.read_text(encoding="utf-8").strip()
         service = json.loads((config.STATE_ROOT / "service.json").read_text(encoding="utf-8"))
         self.assertEqual(token, service["token"], "service.json 里的令牌应与 agent-token 文件一致")
 
@@ -90,7 +94,7 @@ class TestAgentTokenBridge(unittest.TestCase):
         self.assertEqual(status, 200)
 
     def test_agent_token_accepted_as_auth_header(self):
-        token = config.AGENT_TOKEN_FILE.read_text(encoding="utf-8").strip()
+        token = config.agent_token_file().read_text(encoding="utf-8").strip()
         status, _ = self.call("/api/status", {"X-Auth-Token": token})
         self.assertEqual(status, 200,
                          "Agent 令牌应被接受（否则安装版上 CLI 永远 403）")
@@ -127,6 +131,51 @@ class TestAgentTokenBridge(unittest.TestCase):
         self.assertTrue(service, "health 应返回 service 信息")
         self.assertEqual(service.get("token"), "***",
                          f"health 输出泄漏了完整令牌：{service.get('token')!r}")
+
+
+class TestNovelLabDataDirEnv(unittest.TestCase):
+    """验证仅设置 NOVEL_LAB_DATA_DIR 时，内核配置、动态令牌与 llm_client 全链跟随。"""
+
+    def test_novel_lab_data_dir_redirects_config_and_llm_client(self):
+        import os
+        import subprocess
+
+        tmp = Path(tempfile.mkdtemp(prefix="nld_env_"))
+        try:
+            env = dict(os.environ)
+            env.pop("XUAN_DATA_DIR", None)
+            env["NOVEL_LAB_DATA_DIR"] = str(tmp)
+            env["PYTHONPATH"] = os.pathsep.join([
+                str(ROOT),
+                str(ROOT / "packages" / "novel-core" / "src"),
+            ])
+            code = (
+                "import json; "
+                "from novel_core import config; "
+                "from scripts import llm_client; "
+                "print(json.dumps({"
+                "'state_root': str(config.STATE_ROOT), "
+                "'token_file': str(config.agent_token_file()), "
+                "'llm_cfg': str(llm_client.user_config_dir())"
+                "}))"
+            )
+            proc = subprocess.run(
+                [sys.executable, "-c", code],
+                cwd=str(ROOT),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            info = json.loads(proc.stdout.strip())
+            resolved_tmp = tmp.resolve()
+            self.assertEqual(Path(info["state_root"]).resolve(), resolved_tmp)
+            self.assertTrue(Path(info["token_file"]).resolve().is_relative_to(resolved_tmp))
+            self.assertEqual(Path(info["llm_cfg"]).resolve(), resolved_tmp / "config")
+        finally:
+            _isolation.remove_tree(tmp)
 
 
 if __name__ == "__main__":

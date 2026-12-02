@@ -70,7 +70,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--port", type=int, required=True)
     ap.add_argument("--password", required=True,
                     help="管理员初始密码（会先改成 ProbePass#2026 再测）")
-    ap.add_argument("--data-dir", default=os.environ.get("XUAN_DATA_DIR", ""),
+    ap.add_argument("--data-dir",
+                    default=os.environ.get("NOVEL_LAB_DATA_DIR") or os.environ.get("XUAN_DATA_DIR", ""),
                     help="隔离数据目录，用于检查残留")
     args = ap.parse_args(argv)
 

@@ -49,12 +49,13 @@ def user_config_dir() -> Path:
     快照无法被 patch 重定向的事故（system_service 的 _SETTINGS_FILE）。
 
     与 gui/config.py::_user_data_dir() 同口径，但 scripts/ 不得 import gui/
-    （依赖方向禁令），故此处独立实现；支持 XUAN_DATA_DIR 覆盖供测试隔离。
+    （依赖方向禁令），故此处独立实现；支持 NOVEL_LAB_DATA_DIR / XUAN_DATA_DIR
+    覆盖供测试隔离与双产品线统一定向。
     """
     import os
     import sys as _sys
 
-    override = os.environ.get("XUAN_DATA_DIR", "").strip()
+    override = (os.environ.get("NOVEL_LAB_DATA_DIR") or os.environ.get("XUAN_DATA_DIR") or "").strip()
     if override:
         return Path(override) / "config"
     if _sys.platform == "win32":

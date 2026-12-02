@@ -41,9 +41,8 @@ MIGRATED = ("config", "logging_setup", "db", "poison_checker", "sse", "state_sto
 
 class TestCoreAliasIdentity(unittest.TestCase):
     def test_gui_and_core_are_the_same_module_object(self):
-        import novel_core
-
         import gui
+        import novel_core
 
         for name in MIGRATED:
             gui_mod = getattr(gui, name)
@@ -58,9 +57,8 @@ class TestCoreAliasIdentity(unittest.TestCase):
 
     def test_patching_via_gui_is_visible_via_core(self):
         """反向验证：通过 gui 改属性，内核必须看得到（同一对象才有此性质）。"""
-        import novel_core
-
         import gui
+        import novel_core
 
         original = novel_core.config.STATE_ROOT
         try:

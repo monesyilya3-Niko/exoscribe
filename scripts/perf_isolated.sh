@@ -27,6 +27,9 @@ cleanup() {
 trap cleanup EXIT
 
 cd "$WORK"
+export XUAN_DATA_DIR="$WORK/data"
+export NOVEL_LAB_DATA_DIR="$WORK/data"
+mkdir -p "$XUAN_DATA_DIR"
 python3 -u -m gui.server --port "$PORT" --no-browser >"$SRV_LOG" 2>&1 &
 SRV=$!
 

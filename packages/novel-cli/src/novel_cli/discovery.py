@@ -50,6 +50,8 @@ class ServiceInfo:
     version: str = ""
     #: Agent 访问令牌（2026-12-01）：桌面端写入，CLI 自动带上，无需用户手工配置。
     token: str = ""
+    auth_header: str = "X-Auth-Token"
+    managed_by: str = ""
 
     @property
     def base_url(self) -> str:
@@ -69,6 +71,8 @@ class ServiceInfo:
             "started_at": self.started_at,
             "version": self.version,
             "token": self.token,
+            "auth_header": self.auth_header,
+            "managed_by": self.managed_by,
         }
 
 
@@ -98,6 +102,17 @@ def pid_alive(pid: int | None) -> bool:
         os.kill(int(pid), 0)
     except (OSError, ProcessLookupError):
         return False
+    if sys.platform.startswith("linux"):
+        try:
+            stat_text = Path(f"/proc/{int(pid)}/stat").read_text(encoding="ascii", errors="replace")
+            rparen = stat_text.rfind(")")
+            if rparen != -1:
+                after = stat_text[rparen + 1:].lstrip()
+                state = after.split(" ", 1)[0]
+                if state in ("Z", "X"):
+                    return False
+        except OSError:
+            pass
     return True
 
 
@@ -137,6 +152,8 @@ def read_service(root: Path) -> ServiceInfo | None:
             started_at=str(raw.get("started_at") or ""),
             version=str(raw.get("version") or ""),
             token=str(raw.get("token") or ""),
+            auth_header=str(raw.get("auth_header") or "X-Auth-Token"),
+            managed_by=str(raw.get("managed_by") or ""),
         )
     except (TypeError, ValueError):
         return None

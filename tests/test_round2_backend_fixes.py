@@ -32,7 +32,6 @@ if str(_TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(_TESTS_DIR))
 
 import _isolation  # noqa: E402
-from gui.services import ServiceError  # noqa: E402
 
 from gui import (  # noqa: E402
     config,
@@ -52,6 +51,7 @@ from gui import (  # noqa: E402
     writing_extra,
     writing_service,
 )
+from gui.services import ServiceError  # noqa: E402
 
 
 def _valid_pass_payloads() -> dict[str, dict]:

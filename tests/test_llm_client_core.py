@@ -565,7 +565,9 @@ class TestLoadAndSaveModels(unittest.TestCase):
         # 隔离——它同时覆盖 models.json 与密钥目录，也贴近真实部署形态。
         self.temp_dir = tempfile.TemporaryDirectory()
         self._orig_env = os.environ.get("XUAN_DATA_DIR")
+        self._orig_nld_env = os.environ.get("NOVEL_LAB_DATA_DIR")
         os.environ["XUAN_DATA_DIR"] = self.temp_dir.name
+        os.environ["NOVEL_LAB_DATA_DIR"] = self.temp_dir.name
         self.cfg_dir = Path(self.temp_dir.name) / "config"
         self.cfg_dir.mkdir(parents=True, exist_ok=True)
         self.cfg_file = self.cfg_dir / "models.json"
@@ -575,6 +577,10 @@ class TestLoadAndSaveModels(unittest.TestCase):
             os.environ.pop("XUAN_DATA_DIR", None)
         else:
             os.environ["XUAN_DATA_DIR"] = self._orig_env
+        if self._orig_nld_env is None:
+            os.environ.pop("NOVEL_LAB_DATA_DIR", None)
+        else:
+            os.environ["NOVEL_LAB_DATA_DIR"] = self._orig_nld_env
         self.temp_dir.cleanup()
 
     def test_load_models_when_file_not_exist(self):

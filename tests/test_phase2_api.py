@@ -56,9 +56,8 @@ def tearDownModule():
 
 
 def _dispatch(method, path, body=None, query=None):
-    from gui.services import ServiceError
-
     from gui import router
+    from gui.services import ServiceError
     try:
         resp, _ct = router.dispatch(method, path, body or {}, query or {})
         return resp

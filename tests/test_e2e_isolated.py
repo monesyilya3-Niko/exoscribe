@@ -36,18 +36,26 @@ class TestE2EIsolatedScript(unittest.TestCase):
             self.script,
             re.MULTILINE,
         )
+        export_nld = re.search(
+            r'^export NOVEL_LAB_DATA_DIR="\$WORK/data"$',
+            self.script,
+            re.MULTILINE,
+        )
         mkdir = re.search(
             r'^mkdir -p "\$XUAN_DATA_DIR/config"$',
             self.script,
             re.MULTILINE,
         )
         self.assertIsNotNone(export, "必须显式 export XUAN_DATA_DIR，不能只给单个命令传环境变量")
+        self.assertIsNotNone(export_nld, "必须显式 export NOVEL_LAB_DATA_DIR，防止被调用方环境遮蔽")
         self.assertIsNotNone(mkdir, "必须创建独立的 data/config")
 
         server = self.script.index('"${PYTHON_CMD[@]}" -u - "$PORT"')
         playwright = self.script.index("npx playwright test")
         self.assertLess(export.start(), server, "XUAN_DATA_DIR 必须在服务启动前导出")
         self.assertLess(export.start(), playwright, "XUAN_DATA_DIR 必须在 Playwright 前导出")
+        self.assertLess(export_nld.start(), server, "NOVEL_LAB_DATA_DIR 必须在服务启动前导出")
+        self.assertLess(export_nld.start(), playwright, "NOVEL_LAB_DATA_DIR 必须在 Playwright 前导出")
         self.assertLess(mkdir.start(), server, "data/config 必须在服务启动前存在")
 
         rsync_end = self.script.index('"$ROOT/" "$WORK/"') + len('"$ROOT/" "$WORK/"')

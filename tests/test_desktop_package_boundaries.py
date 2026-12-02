@@ -35,9 +35,8 @@ class TestDesktopAliasIdentity(unittest.TestCase):
     def test_gui_and_desktop_are_the_same_module_object(self):
         import importlib
 
-        import novel_desktop
-
         import gui
+        import novel_desktop
 
         for name in DESKTOP_MODULES:
             # 桌面壳不做预注册（否则 python -m gui.launch 会拿不到匹配 loader），
@@ -59,9 +58,8 @@ class TestDesktopAliasIdentity(unittest.TestCase):
 
     def test_routes_table_is_not_duplicated(self):
         """两份 ROUTES 会让 API 行为分叉，必须只有一份。"""
-        import novel_desktop.router
-
         import gui.router
+        import novel_desktop.router
 
         self.assertIs(gui.router.ROUTES, novel_desktop.router.ROUTES)
         self.assertGreater(len(novel_desktop.router.ROUTES), 50)

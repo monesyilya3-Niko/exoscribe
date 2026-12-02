@@ -404,13 +404,13 @@ def _wait_ready(port: int, timeout: float = 60.0) -> bool:
 CHROME_MARKERS = (
     "暮冬念春", "全功能工作台", "进阶", "搜索…", "Ctrl+K",
     "首页", "分析拆书", "辅助写作", "质量检验", "更多工具", "资产库", "高级功能",
-    "系统", "设置", "管理后台", "帮助中心", "v1.3.1", "空闲", "请先导入书籍",
+    "系统", "设置", "管理后台", "帮助中心", "空闲", "请先导入书籍",
 )
 
 
 def _strip_chrome(text: str, tab_labels: list[str]) -> str:
-    """剥掉全局框架文字与本组页签文案，返回残余正文（去掉全部空白后）。"""
-    out = text
+    """剥掉全局框架文字、动态版本号与本组页签文案，返回残余正文（去掉全部空白后）。"""
+    out = re.sub(r"\bv\d+\.\d+\.\d+\b", " ", text)
     for marker in CHROME_MARKERS:
         out = out.replace(marker, " ")
     for label in tab_labels:
@@ -451,6 +451,7 @@ def _prepare_admin_password(data_dir: str) -> str | None:
     )
     env = dict(os.environ)
     env["XUAN_DATA_DIR"] = data_dir
+    env["NOVEL_LAB_DATA_DIR"] = data_dir
     env.setdefault("PYTHONIOENCODING", "utf-8")
     try:
         r = subprocess.run(  # noqa: S603 - 固定解释器与本仓库模块
@@ -570,6 +571,7 @@ def run(port: int, shots_dir: str | None, isolated: bool = False) -> int:
         import tempfile
         tmpdir = tempfile.mkdtemp(prefix="novellab_uismoke_")
         env["XUAN_DATA_DIR"] = tmpdir
+        env["NOVEL_LAB_DATA_DIR"] = tmpdir
         print(f"[ui-smoke] 隔离数据目录：{tmpdir}")
         # 必须在起服务之前建管理员（服务启动时才会做一次性初始化）
         admin_pw = _prepare_admin_password(tmpdir)

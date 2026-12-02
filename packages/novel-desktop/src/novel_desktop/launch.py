@@ -129,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from novel_core.logging_setup import setup_logging
 
-    from .server import GuiServer
+    from .server import GuiServer, install_shutdown_signals
 
     setup_logging()
 
@@ -140,6 +140,7 @@ def main(argv: list[str] | None = None) -> int:
 
     server = GuiServer(preferred_port=args.port, handshake_token=handshake_token)
     host, port = server.start()
+    install_shutdown_signals()
     url = f"http://{host}:{port}/"
     print(f"[GUI] 暮冬念春 服务已启动: {url}")
     if handshake_token:
@@ -167,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         server.serve_forever()
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, SystemExit):
         print("\n[GUI] 收到中断，正在停止 ...")
     finally:
         server.shutdown()

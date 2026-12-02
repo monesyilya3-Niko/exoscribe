@@ -17,9 +17,9 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_TESTS_DIR))
 import _isolation  # noqa: E402
-from gui.services import ServiceError  # noqa: E402
 
 from gui import db, writing_extra  # noqa: E402
+from gui.services import ServiceError  # noqa: E402
 
 PROJ = "测试项目"
 

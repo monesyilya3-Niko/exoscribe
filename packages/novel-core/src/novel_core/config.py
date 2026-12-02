@@ -78,10 +78,10 @@ def _user_data_dir() -> Path:
     - Windows: %LOCALAPPDATA%\暮冬念春
     - macOS: ~/Library/Application Support/暮冬念春
     - Linux: ~/.local/share/暮冬念春
-    可经 XUAN_DATA_DIR 环境变量覆盖（测试/便携模式，变量名保留兼容）。
+    可经 NOVEL_LAB_DATA_DIR 或 XUAN_DATA_DIR 环境变量覆盖（测试/便携模式）。
     旧版 xuan 目录数据自动迁移（见 _migrate_legacy_state）。
     """
-    override = os.environ.get("XUAN_DATA_DIR")
+    override = (os.environ.get("NOVEL_LAB_DATA_DIR") or os.environ.get("XUAN_DATA_DIR") or "").strip()
     if override:
         return Path(override).expanduser()
     if sys.platform == "win32":
@@ -157,9 +157,9 @@ def _migrate_legacy_state(target: Path) -> None:
         (ROOT_DIR / "prompts" / "generated", target / "prompts" / "generated"),
         (ROOT_DIR / "gui" / "state", target / "state_json"),
     ]
-    # xuan -> 暮冬念春：仅当未指定 XUAN_DATA_DIR、旧目录存在、目标不存在时迁移
+    # xuan -> 暮冬念春：仅当未指定数据目录环境变量、旧目录存在、目标不存在时迁移
     if (
-        not os.environ.get("XUAN_DATA_DIR")
+        not (os.environ.get("NOVEL_LAB_DATA_DIR") or os.environ.get("XUAN_DATA_DIR"))
         and _old_xuan_dir
         and _old_xuan_dir.is_dir()
         and _old_xuan_dir != target
@@ -184,8 +184,8 @@ def migrate_legacy_state(target: Path | None = None) -> None:
     if target is not None:
         _migrate_legacy_state(Path(target))
         return
-    # 若测试通过 monkeypatch 重定向了 STATE_ROOT 或设置了 XUAN_DATA_DIR，不自动搬运真实旧目录
-    if os.environ.get("XUAN_DATA_DIR"):
+    # 若测试通过 monkeypatch 重定向了 STATE_ROOT 或设置了数据目录环境变量，不自动搬运真实旧目录
+    if os.environ.get("NOVEL_LAB_DATA_DIR") or os.environ.get("XUAN_DATA_DIR"):
         return
     if STATE_ROOT != _USER_DATA_DIR:
         return
@@ -228,7 +228,9 @@ LOCK_PATH = STATE_ROOT / ".lock"
 # 方案：桌面/服务启动时为 Agent 生成**持久**令牌（第一次生成后复用），落在数据目录、
 # 只允许当前用户读；`service.json` 里带上它，CLI 发现服务时自动读取。
 # 服务端在握手模式下同时接受「浏览器握手头」与「Agent 令牌」两种凭据。
-AGENT_TOKEN_FILE = STATE_ROOT / "agent-token"
+def agent_token_file() -> Path:
+    """Agent 访问令牌文件路径（实时跟随 STATE_ROOT，避免导入期快照泄漏）。"""
+    return STATE_ROOT / "agent-token"
 
 
 def get_or_create_agent_token() -> str:
@@ -239,9 +241,10 @@ def get_or_create_agent_token() -> str:
     """
     import secrets
 
+    token_file = agent_token_file()
     try:
-        if AGENT_TOKEN_FILE.is_file():
-            existing = AGENT_TOKEN_FILE.read_text(encoding="utf-8").strip()
+        if token_file.is_file():
+            existing = token_file.read_text(encoding="utf-8").strip()
             if existing:
                 return existing
     except OSError:
@@ -249,13 +252,13 @@ def get_or_create_agent_token() -> str:
 
     token = secrets.token_urlsafe(32)
     try:
-        AGENT_TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(AGENT_TOKEN_FILE),
+        token_file.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(token_file),
                      os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(token)
         try:
-            os.chmod(AGENT_TOKEN_FILE, 0o600)  # Windows 上为放宽 ACL 的近似，失败无妨
+            os.chmod(token_file, 0o600)  # Windows 上为放宽 ACL 的近似，失败无妨
         except OSError:
             pass
     except OSError:

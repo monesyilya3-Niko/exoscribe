@@ -36,6 +36,7 @@ for _pkg in ("novel-core", "novel-desktop", "novel-cli"):
         sys.path.insert(0, str(_src))
 
 import _isolation  # noqa: E402
+
 from novel_core import db, writing_extra, writing_service  # noqa: E402
 
 FORMATS = ("txt", "md", "docx", "epub", "shunn")

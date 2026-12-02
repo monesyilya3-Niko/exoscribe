@@ -131,6 +131,34 @@ class TestVersionConsistency(unittest.TestCase):
             text, r'^VERSION\s*=\s*"', "不得再硬编码 VERSION 字面量")
         self.assertIn("__version__", text, "应引用 gui.__version__ 单一真相源")
 
+    def test_agent_info_version_comes_from_single_source(self):
+        """/api/system/agent-info 的 agent_version 必须与 canonical 版本一致。"""
+        import sys
+        import tempfile
+
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        tests_dir = str(Path(__file__).resolve().parent)
+        if tests_dir not in sys.path:
+            sys.path.insert(0, tests_dir)
+        for _pkg in ("novel-core", "novel-desktop"):
+            _src = str(ROOT / "packages" / _pkg / "src")
+            if _src not in sys.path:
+                sys.path.insert(0, _src)
+
+        import _isolation
+
+        from novel_desktop import router
+
+        tmp = Path(tempfile.mkdtemp(prefix="ver_agent_info_"))
+        try:
+            with _isolation.isolate_paths(tmp):
+                payload = router._h_system_agent_info({}, {})
+                self.assertEqual(payload["code"], 0)
+                self._assert_matches("agent-info agent_version", payload["data"]["agent_version"])
+        finally:
+            _isolation.remove_tree(tmp)
+
 
 if __name__ == "__main__":
     unittest.main()

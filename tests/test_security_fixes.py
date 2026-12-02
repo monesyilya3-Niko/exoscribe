@@ -16,9 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from gui.services import ServiceError
-
 from gui import services
+from gui.services import ServiceError
 
 
 class TestSseEncodingFallback(unittest.TestCase):

@@ -58,7 +58,7 @@ def _service_file_path() -> Path:
 
 
 def write_service_file(host: str, port: int, *, token: str,
-                       token_required: bool) -> Path:
+                       token_required: bool, managed_by: str = "") -> Path:
     """把定位信息写进 ``<数据根>/service.json``，供 ``novel`` CLI 自动发现。
 
     2026-12-01：桌面端此前**从不写**这个文件（只有 ``novel serve`` 写），而
@@ -72,6 +72,7 @@ def write_service_file(host: str, port: int, *, token: str,
         from novel_core import __version__ as core_version
     except Exception:  # noqa: BLE001
         core_version = ""
+    managed = (managed_by or os.environ.get("NOVEL_LAB_MANAGED_BY") or "server").strip()
     payload = {
         "pid": os.getpid(),
         "host": host,
@@ -79,6 +80,7 @@ def write_service_file(host: str, port: int, *, token: str,
         "token_required": bool(token_required),
         "token": token,
         "auth_header": "X-Auth-Token",
+        "managed_by": managed,
         "started_at": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
         "version": core_version,
     }
@@ -97,6 +99,11 @@ def clear_service_file() -> None:
         _service_file_path().unlink(missing_ok=True)
     except OSError:
         pass
+
+
+def _stop_signal_path(pid: int | None = None) -> Path:
+    target = os.getpid() if pid is None else int(pid)
+    return config.STATE_ROOT / f".stop.{target}"
 
 
 def announce_initial_password(initial_pw: str) -> Path | None:
@@ -731,6 +738,22 @@ class _Handler(BaseHTTPRequestHandler):
             _log.debug("http %s %s", self.address_string(), line)
 
 
+def install_shutdown_signals() -> None:
+    """注册 SIGTERM / SIGBREAK（Windows）优雅停机信号，确保走 finally 刷盘并释放锁。"""
+    import signal
+
+    def _on_signal(_signum: int, _frame: Any) -> None:
+        raise SystemExit(0)
+
+    for sig_name in ("SIGTERM", "SIGBREAK"):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            try:
+                signal.signal(sig, _on_signal)
+            except (OSError, ValueError):
+                pass
+
+
 def main(argv: list[str] | None = None) -> int:
     """常驻入口（W09）：``python -m gui.server`` 阻塞运行，重复启动被单实例锁拦截。"""
     import argparse
@@ -754,6 +777,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[GUI] 启动失败: {exc}", file=sys.stderr)
         return 1
 
+    install_shutdown_signals()
     url = f"http://{host}:{port}/"
     print(f"[GUI] novel-lab 书籍分析服务已启动: {url}")
     print("[GUI] 按 Ctrl+C 停止。")
@@ -767,7 +791,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         server.serve_forever()
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, SystemExit):
         print("\n[GUI] 收到中断，正在停止 ...")
     finally:
         server.shutdown()
@@ -854,6 +878,8 @@ class GuiServer:
         # 身份握手 token（Electron 模式）：/api/* 请求必须携带正确的
         # X-Handshake-Token 头，否则 403。浏览器直连模式为 None，不校验。
         self.handshake_token = handshake_token
+        self._shutdown_lock = threading.Lock()
+        self._stopped = False
 
     def _acquire_lock(self) -> bool:
         """单实例锁（W09）：``gui_state/.lock`` 用 O_CREAT|O_EXCL 独占创建。
@@ -1045,11 +1071,17 @@ class GuiServer:
         # 2026-11-30（S4）：把**实际监听地址**暴露给路由层，供「Agent 接入」面板
         # 显示真实端口。不能只读 config：端口被占用时会自动 +1，配置值与实际值不同，
         # 用户照着配置值去连就会连到别的进程。
+        managed_by = (
+            os.environ.get("NOVEL_LAB_MANAGED_BY")
+            or ("desktop" if self.handshake_token else "server")
+        ).strip()
         router.RUNTIME.update({
             "host": host,
             "port": int(self._httpd.server_address[1]),
             "token_required": bool(config.API_TOKEN or self.handshake_token),
             "handshake": bool(self.handshake_token),
+            "env_token": bool(config.API_TOKEN),
+            "managed_by": managed_by,
         })
         # 2026-12-01（S4 补齐）：给 Agent 一枚持久令牌，并写 service.json。
         # 桌面端此前不写 service.json，`novel` CLI 无从发现；再叠加握手令牌，
@@ -1057,10 +1089,15 @@ class GuiServer:
         self.agent_token = config.get_or_create_agent_token()
         self._httpd.agent_token = self.agent_token
         try:
+            _stop_signal_path().unlink(missing_ok=True)
+        except OSError:
+            pass
+        try:
             svc_path = write_service_file(
                 host, int(self._httpd.server_address[1]),
                 token=self.agent_token,
                 token_required=bool(self.handshake_token or config.API_TOKEN),
+                managed_by=managed_by,
             )
             router.RUNTIME["service_file"] = str(svc_path)
             _log.info("服务发现文件已写入：%s", svc_path)
@@ -1070,25 +1107,55 @@ class GuiServer:
         self._thread.start()
         return host, port
 
+    def _stop_signal_requested(self) -> bool:
+        stop_fp = _stop_signal_path()
+        if not stop_fp.is_file():
+            return False
+        try:
+            supplied = stop_fp.read_text(encoding="utf-8").strip()
+        except OSError:
+            return False
+        expected = getattr(self, "agent_token", "") or ""
+        matched = hmac.compare_digest(supplied, expected) if expected else True
+        if matched:
+            try:
+                stop_fp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return True
+        return False
+
     def serve_forever(self) -> None:
         """阻塞主线程直到停机（供 launch.py 调用）。"""
         try:
-            self._thread.join()
-        except KeyboardInterrupt:
+            while self._thread.is_alive():
+                if self._stop_signal_requested():
+                    self.shutdown()
+                    break
+                self._thread.join(timeout=0.5)
+        except (KeyboardInterrupt, SystemExit):
             self.shutdown()
 
     def shutdown(self) -> None:
-        if getattr(self, "_httpd", None):
-            self._httpd.shutdown()
-            self._httpd.server_close()
-        # 服务发现文件随进程退出清理，避免 CLI 读到陈旧条目
-        clear_service_file()
-        # 优雅关闭：刷盘 SQLite（wal_checkpoint）。
-        try:
-            db.close()
-        except Exception as exc:  # noqa: BLE001
-            _log.warning("关闭时 SQLite 刷盘失败: %s", exc)
-        self._release_lock()
+        with self._shutdown_lock:
+            if self._stopped:
+                return
+            self._stopped = True
+            if getattr(self, "_httpd", None):
+                self._httpd.shutdown()
+                self._httpd.server_close()
+            # 服务发现文件随进程退出清理，避免 CLI 读到陈旧条目
+            clear_service_file()
+            try:
+                _stop_signal_path().unlink(missing_ok=True)
+            except OSError:
+                pass
+            # 优雅关闭：刷盘 SQLite（wal_checkpoint）。
+            try:
+                db.close()
+            except Exception as exc:  # noqa: BLE001
+                _log.warning("关闭时 SQLite 刷盘失败: %s", exc)
+            self._release_lock()
 
 
 if __name__ == "__main__":

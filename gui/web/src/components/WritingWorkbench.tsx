@@ -1404,14 +1404,16 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
     [writableProjects, currentProject],
   )
 
-  const loadProjects = useCallback(async () => {
+  const loadProjects = useCallback(async (preferredProject?: string) => {
     try {
       const ps = await writingApi.projects()
       setProjects(ps)
       const writable = ps.filter((p) => !p.readOnly)
-      const cur = currentProjectRef.current
+      const cur = preferredProject ?? currentProjectRef.current
       if (writable.length > 0) {
-        if (!writable.some((p) => getProjectId(p) === cur)) {
+        if (writable.some((p) => getProjectId(p) === cur)) {
+          if (preferredProject) setCurrentProject(preferredProject)
+        } else {
           setCurrentProject(getProjectId(writable[0]))
         }
       } else {
@@ -1538,8 +1540,7 @@ function StudioView({ sel, onSwitchPipeline }: StudioViewProps) {
       setRenameProjValue('')
       if (res?.warning) setToast(res.warning)
       else setToast(t('studio_renamed_toast', '作品已重命名为《{name}》', { name: res?.newName || next }))
-      await loadProjects()
-      setCurrentProject(res?.id || next)
+      await loadProjects(res?.id || next)
     } catch (e) {
       setError(friendlyError(e))
     } finally {

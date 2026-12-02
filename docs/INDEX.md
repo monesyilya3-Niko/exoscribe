@@ -40,7 +40,9 @@
 
 | 文件 | 读者 | 内容 |
 |---|---|---|
+| [packages/novel-cli/README.md](../packages/novel-cli/README.md) | 外部终端 / MCP Agent | `novel` CLI（26 命令）+ `novel mcp`（16 工具）手册 |
 | [docs/AGENT_API.md](docs/AGENT_API.md) | 外部桌面 Agent | HTTP RESTful API 完整手册 + Python SDK |
+| [docs/ARCHITECTURE_dual_product.md](docs/ARCHITECTURE_dual_product.md) | 架构与双产品设计 | 单仓三包架构（Agent 版 + 桌面版） |
 | [MODELS.md](MODELS.md) | 配置模型的人 | 支持的模型协议、参数、成本 |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | 合规审查 | 第三方资产逐张登记 + 许可证归属 |
 
@@ -138,7 +140,9 @@ When documents disagree, this is the precedence order:
 
 | File | Audience |
 |---|---|
+| [packages/novel-cli/README.md](../packages/novel-cli/README.md) | Terminal / MCP agents — `novel` CLI (26 commands) & `novel mcp` (16 tools) |
 | [docs/AGENT_API.md](docs/AGENT_API.md) | External desktop agents — full HTTP API manual |
+| [docs/ARCHITECTURE_dual_product.md](docs/ARCHITECTURE_dual_product.md) | Dual-product monorepo architecture (Agent edition + Desktop edition) |
 | [MODELS.md](MODELS.md) | Model protocol support and pricing |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Third-party asset attribution |
 

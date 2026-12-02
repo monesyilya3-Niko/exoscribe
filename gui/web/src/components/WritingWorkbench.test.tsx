@@ -672,8 +672,15 @@ describe('WritingWorkbench - 沉浸式创作室与多空间闭环', () => {
   })
   it('可重命名当前作品：确认后调用接口并选中新名字（2026-12-01）', async () => {
     // 此前改名只能「新建项目 + 手动搬文件」，书稿一多等于做不到。
-    const mockRenameProject = vi.fn().mockResolvedValue({
-      renamed: true, oldName: 'p1', newName: '新书名', id: '新书名', updated: {},
+    let projList = [
+      { id: 'p1', name: '万界仙途', readOnly: false, platform: 'fanqie', genre: 'xianxia', targetWords: 1000000 },
+    ]
+    mockProjects.mockImplementation(async () => projList)
+    const mockRenameProject = vi.fn().mockImplementation(async (_old: string, nextName: string) => {
+      projList = [
+        { id: nextName, name: nextName, readOnly: false, platform: 'fanqie', genre: 'xianxia', targetWords: 1000000 },
+      ]
+      return { renamed: true, oldName: 'p1', newName: nextName, id: nextName, updated: {} }
     })
     ;(writingApi as Record<string, unknown>).renameProject = mockRenameProject
 

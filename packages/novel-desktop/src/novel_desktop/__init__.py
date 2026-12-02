@@ -20,7 +20,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-__version__ = "1.3.1"
+__version__ = "1.4.0"
 
 
 def _find_repo_root(start: Path) -> Path | None:

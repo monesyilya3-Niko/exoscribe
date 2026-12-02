@@ -49,7 +49,12 @@ ALLOWLIST = {
 # 扫描范围：gui/、scripts/ 与 novel-core 的 .py（web 前端不适用）。
 # 2026-11-30 S2：内核模块迁入 packages/novel-core 后必须一起扫，
 # 否则搬走的文件会自动逃过守卫（守卫要跟着代码走）。
-SCAN_DIRS = ("gui", "scripts", "packages/novel-core/src/novel_core")
+SCAN_DIRS = (
+    "gui",
+    "scripts",
+    "packages/novel-core/src/novel_core",
+    "packages/novel-desktop/src/novel_desktop",
+)
 SKIP_PARTS = {"web", "__pycache__", "build", "dist", "node_modules", "migrations"}
 
 

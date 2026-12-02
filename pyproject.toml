@@ -5,6 +5,7 @@
 [tool.ruff]
 line-length = 110
 target-version = "py310"
+src = [".", "packages/novel-core/src", "packages/novel-desktop/src", "packages/novel-cli/src"]
 exclude = ["gui/web", "docs/archive"]
 
 [tool.ruff.lint]
@@ -33,8 +34,11 @@ ignore = [
     "F841",  # 局部变量赋值未使用（存量，部分为元组解包占位）
 ]
 
+[tool.ruff.lint.isort]
+known-first-party = ["gui", "scripts", "novel_core", "novel_desktop", "novel_cli", "tests"]
+
 [tool.coverage.run]
-source = ["gui", "scripts", "packages/novel-cli/src"]
+source = ["gui", "scripts", "packages/novel-core/src", "packages/novel-desktop/src", "packages/novel-cli/src"]
 omit = [
     "gui/web/*",
     "*/__pycache__/*",

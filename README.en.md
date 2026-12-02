@@ -14,12 +14,11 @@ Import corpus → Deconstruct (multi-pass scan) → Distill multi-dimensional as
 → 10k+ character analysis reports → Quality inspection → Inject assets into writing
 ```
 
-Two delivery forms: a **CLI engine** (`novel.py`, 24 subcommands) and a
-**GUI workbench** (browser at `http://127.0.0.1:8000/`).
+Three coordinated interfaces sharing one local data directory (`NOVEL_LAB_DATA_DIR` / `%LOCALAPPDATA%\暮冬念春`): an **Agent CLI & MCP edition** (`novel` / `novel mcp`, 26 commands + 16 MCP tools), a **Desktop/Web GUI workbench** (`http://127.0.0.1:8000/`), and an **engine CLI** (`novel.py`, 24 subcommands).
 
 > 🏛️ **Core philosophy**: [CORE_PHILOSOPHY_EN.md](CORE_PHILOSOPHY_EN.md) ｜ [中文](CORE_PHILOSOPHY.md)
 > 📖 **User guide**: [docs/USER_GUIDE.md](docs/USER_GUIDE.md) (Chinese)
-> 🤖 **Agent integration**: [docs/AGENT_API.md](docs/AGENT_API.md) — desktop agents (Qoder / Cline / Claude / OpenCode / Antigravity) should prefer the HTTP API over the CLI
+> 🤖 **Agent integration**: [packages/novel-cli/README.md](packages/novel-cli/README.md) ｜ [docs/AGENT_API.md](docs/AGENT_API.md) — connect agents via `novel` CLI, `novel mcp` (stdio), or HTTP REST API
 
 | Light home | Dark writing studio |
 |---|---|
@@ -93,28 +92,37 @@ Run `python novel.py --help` for the full command list (24 subcommands).
 > The CLI subcommand names are Chinese. This is intentional — the primary audience
 > writes in Chinese, and `拆书` / `检查` are the terms they use.
 
-### Option 3 — GUI workbench
+### Option 3 — Agent CLI & MCP Server (`packages/novel-cli`)
+
+```bash
+pip install -e packages/novel-cli
+novel capabilities                        # machine-readable CLI & MCP manifest
+novel serve --detach                      # start background daemon (writes service.json)
+novel project list                        # shared writing projects with desktop GUI
+novel deslop --file chapter1.txt          # bilingual de-slop diagnostics
+novel mcp                                 # zero-dependency MCP stdio server (16 tools)
+```
+
+### Option 4 — GUI workbench
 
 ```bash
 python -m gui.launch
 ```
 
 Workbenches: Overview / Analysis / Asset Library / Writing / Quality / Advanced
-(distill · batch · asset editor) / System.
+(distill · batch · asset editor) / System (with one-click Agent CLI & MCP setup).
 
 ---
 
 ## Architecture
 
 ```
-Frontend   Vite + React + MUI + ECharts
-             (pre-built into the repo — end users don't need Node)
-    │  HTTP REST + SSE  (134 endpoints, see AGENTS.md §7)
-Backend    Python standard library only
-             (http.server + sqlite3, zero third-party dependencies)
+Human UI       Vite + React + MUI + ECharts (pre-built into the repo)
+Agent CLI/MCP  packages/novel-cli (pure stdlib: 26 CLI commands + 16 MCP stdio tools)
+    │  HTTP REST + SSE (endpoint count in AGENTS.md §7; specs in docs/AGENT_API.md)
+Backend        packages/novel-desktop + packages/novel-core (pure stdlib: http.server + sqlite3)
     │  in-process engine adapter
-Engine     scripts/ — pure-stdlib modules
-             (pipeline / qc / distill / write / report …)
+Engine         scripts/ — pure-stdlib modules (pipeline / qc / distill / write / report …)
 ```
 
 ### The four iron laws
@@ -173,7 +181,7 @@ This application is designed for **local use only**:
 
 | What | Where |
 |---|---|
-| Project data (database, corpus, assets) | `%LOCALAPPDATA%\暮冬念春` (Windows) |
+| Project data (database, corpus, assets) | `%LOCALAPPDATA%\暮冬念春` (Windows; override via `NOVEL_LAB_DATA_DIR`) |
 | Repository | contains source code only; `corpus/` is local and gitignored |
 | API keys | `config/.secrets.bin` (DPAPI-encrypted, machine-bound) |
 

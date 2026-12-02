@@ -14,11 +14,11 @@ novel-lab 是一套本地优先（local-first）的网文创作辅助系统，�
 导入语料 → 拆书分析（多遍扫描） → 多维资产蒸馏 → 万字分析报告 → 质量检查 → 资产注入辅助写作
 ```
 
-双形态交付：**CLI 引擎**（`novel.py`，24 个子命令）+ **GUI 工作台**（浏览器访问 `http://127.0.0.1:8000/`）。
+三端协同交付：**Agent 终端 & MCP 版**（`novel` / `novel mcp`，26 条命令 + 16 个 MCP 工具）+ **人类桌面/Web 工作台**（`http://127.0.0.1:8000/`）+ **离线引擎 CLI**（`novel.py`，24 个子命令）。三者共用同一本地数据目录（`NOVEL_LAB_DATA_DIR` / `%LOCALAPPDATA%\暮冬念春`）。
 
 > 🏛️ **核心理念宪章**：[CORE_PHILOSOPHY.md](CORE_PHILOSOPHY.md) ｜ [English](CORE_PHILOSOPHY_EN.md)
 > 📖 **人类作者指南**：[docs/USER_GUIDE.md](docs/USER_GUIDE.md)
-> 🤖 **外部智能体调用**：[docs/AGENT_API.md](docs/AGENT_API.md) —— Qoder / Cline / Claude / OpenCode / Antigravity 等桌面 Agent 请优先走 HTTP API
+> 🤖 **外部智能体调用**：[packages/novel-cli/README.md](packages/novel-cli/README.md) ｜ [docs/AGENT_API.md](docs/AGENT_API.md) —— 外部 Agent 可直接使用 `novel` CLI、`novel mcp`（stdio）或 HTTP REST API
 
 | 亮色首页 | 暗色写作台 |
 |---|---|
@@ -94,24 +94,38 @@ python novel.py 检查 chapter.txt --voice voice.json         # 章节质量检�
 
 完整命令清单见 `python novel.py --help`（共 24 个子命令）。
 
-### 方式三：GUI 工作台
+### 方式三：Agent CLI 与 MCP 服务（`packages/novel-cli`）
+
+```bash
+pip install -e packages/novel-cli
+novel capabilities                        # 机器可读全量能力与 MCP 工具清单
+novel serve --detach                      # 后台拉起常驻服务（写 service.json）
+novel project list                        # 与桌面端实时共享的写作项目列表
+novel deslop --file chapter1.txt          # 中英双语去 AI 味诊断
+novel mcp                                 # 启动零依赖 MCP stdio 服务器（16 个工具）
+```
+
+> 详细命令、全局参数与 MCP 配置见 [packages/novel-cli/README.md](packages/novel-cli/README.md)。
+
+### 方式四：GUI 工作台
 
 ```bash
 python -m gui.launch
 ```
 
-首页概览 / 拆书分析 / 资产库 / 写作台 / 质检台 / 高级（蒸馏·批量·资产编辑）/ 系统状态。
+首页概览 / 拆书分析 / 资产库 / 写作台 / 质检台 / 高级（蒸馏·批量·资产编辑）/ 系统状态（含「Agent 接入（终端版）」配置与一键复制）。
 
 ---
 
 ## 架构 / Architecture
 
 ```
-前端  Vite + React + MUI + ECharts（预构建产物入库，用户免装 Node）
-  │  HTTP REST + SSE（134 个端点，详见 AGENTS.md §7）
-后端  Python 纯标准库（http.server + sqlite3，零第三方依赖）
+人类桌面 / Web  Vite + React + MUI + ECharts（预构建产物入库，用户免装 Node）
+Agent CLI / MCP packages/novel-cli（纯标准库，26 条命令 + 16 个 MCP stdio 工具）
+  │  HTTP REST + SSE（端点数与实测基线见 AGENTS.md §7，明细见 docs/AGENT_API.md）
+后端服务        packages/novel-desktop + packages/novel-core（http.server + sqlite3，零第三方依赖）
   │  同进程 engine_adapter
-引擎  scripts/ 纯标准库脚本（pipeline / qc / distill / write / report …）
+核心引擎        scripts/ 纯标准库脚本（pipeline / qc / distill / write / report …）
 ```
 
 **四条项目铁律**（违反即视为 bug，CI 自动守护）：

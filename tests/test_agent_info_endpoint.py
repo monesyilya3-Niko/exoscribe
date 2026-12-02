@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import _isolation  # noqa: E402
+
 from novel_desktop import router  # noqa: E402
 
 
@@ -86,6 +87,36 @@ class TestAgentInfoEndpoint(unittest.TestCase):
         data = self._call()
         self.assertEqual(data["base_url"], "")
         self.assertEqual(data["port"], 0)
+
+    def test_reports_auth_mode_version_and_mcp_snippet(self):
+        """v1.4.0：精确报告 auth_mode、单一真相源版本号与可直接复制的 MCP 配置。"""
+        from novel_core import __version__ as core_ver
+
+        router.RUNTIME.update({
+            "host": "127.0.0.1",
+            "port": 8123,
+            "token_required": True,
+            "handshake": True,
+            "env_token": False,
+            "managed_by": "desktop",
+        })
+        data = self._call()
+        self.assertEqual(data["auth_mode"], "desktop_auto")
+        self.assertEqual(data["managed_by"], "desktop")
+        self.assertEqual(data["agent_version"], core_ver)
+        mcp = data.get("mcp") or {}
+        self.assertEqual(mcp.get("transport"), "stdio")
+        self.assertEqual(
+            (mcp.get("config_json") or {}).get("mcpServers", {}).get("novel-lab"),
+            {"command": "novel", "args": ["mcp"]},
+        )
+        cmd_ids = {c.get("id") for c in data.get("commands") or []}
+        self.assertTrue({"capabilities", "mcp"}.issubset(cmd_ids))
+
+        router.RUNTIME.update({"env_token": True})
+        self.assertEqual(self._call()["auth_mode"], "env_token")
+        router.RUNTIME.update({"env_token": False, "handshake": False, "token_required": False})
+        self.assertEqual(self._call()["auth_mode"], "none")
 
 
 if __name__ == "__main__":

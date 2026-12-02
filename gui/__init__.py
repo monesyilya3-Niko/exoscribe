@@ -25,7 +25,7 @@ import importlib
 import sys
 from pathlib import Path
 
-__version__ = "1.3.1"
+__version__ = "1.4.0"
 
 #: 已迁入 novel-core 的模块名
 _CORE_MODULES: tuple[str, ...] = (
