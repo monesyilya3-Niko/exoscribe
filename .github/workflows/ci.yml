@@ -15,6 +15,8 @@ on:
 env:
   RUFF_VERSION: "0.16.10"
   COVERAGE_VERSION: "7.16.2"
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: "utf-8"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -41,10 +43,11 @@ jobs:
       - name: Lint (ruff)
         run: ruff check .
       - name: Iron rule 3 guard (stdlib-only) + full test suite
-        run: |
-          coverage run --parallel-mode run_tests.py
-          coverage combine
-          coverage report --fail-under=60
+        run: coverage run --parallel-mode run_tests.py
+      - name: Combine coverage data
+        run: coverage combine
+      - name: Check coverage threshold
+        run: coverage report --fail-under=60
       - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@v7

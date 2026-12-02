@@ -759,6 +759,12 @@ def main(argv: list[str] | None = None) -> int:
     import argparse
     from pathlib import Path as _P
 
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            pass
+
     # 确保项目根在 sys.path 上（``python gui/server.py`` 直接执行也可）。
     _root = _P(__file__).resolve().parent.parent
     if str(_root) not in sys.path:

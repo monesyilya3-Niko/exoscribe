@@ -80,18 +80,18 @@ class TestProjectNameValidation(unittest.TestCase):
         "同样的名字确实被校验器拒绝"（这才是真正的不变式）。
         """
         names = ("CON", "项目:测试", "项目*名")
-        if sys.platform == "win32":
-            with tempfile.TemporaryDirectory() as td:
-                for name in names:
-                    with self.subTest(name=name):
-                        with self.assertRaises(OSError):
-                            (Path(td) / name).mkdir()
-            return
-        # POSIX：磁盘允许这些名字，但校验器仍必须拒绝它们（跨平台一致的口径）。
         for name in names:
-            with self.subTest(name=name):
+            with self.subTest(validator_rejects=name):
                 with self.assertRaises(ServiceError):
                     _sanitize_project(name)
+        if sys.platform == "win32":
+            # Windows Server 2025（windows-latest）上直接 mkdir("CON") 可能不报错，
+            # 而 NTFS 非法字符 : / * 必然抛 OSError；校验器仍全平台拒绝 CON。
+            with tempfile.TemporaryDirectory() as td:
+                for name in ("项目:测试", "项目*名"):
+                    with self.subTest(os_rejects=name):
+                        with self.assertRaises(OSError):
+                            (Path(td) / name).mkdir()
 
 
 if __name__ == "__main__":

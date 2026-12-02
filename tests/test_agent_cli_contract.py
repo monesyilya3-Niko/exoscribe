@@ -36,7 +36,7 @@ def _run(args: list[str], data_dir: Path, timeout: int = 120) -> subprocess.Comp
     return subprocess.run(
         [sys.executable, "-m", "novel_cli", *args],
         cwd=str(ROOT), env=_env(data_dir), capture_output=True, text=True,
-        timeout=timeout,
+        encoding="utf-8", errors="replace", timeout=timeout,
     )
 
 

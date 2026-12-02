@@ -178,6 +178,9 @@ def _close_conns_under(root: Path) -> None:
         return
     # 全程持 _conns_lock：只关"文件在 root 之内"的那几个，并从登记表里摘掉。
     # 不能用 db._reset_conn()——它关的是全部连接，会误伤同进程里别的在用例。
+    # Windows 上 tempfile.mkdtemp() 可能带 8.3 短名（RUNNER~1），而 PRAGMA
+    # database_list 经 resolve() 后是长路径（runneradmin），两者必须一起 resolve。
+    resolved_root = root.resolve()
     with _db._conns_lock:
         for tid, conn in list(_db._conns.items()):
             try:
@@ -185,7 +188,9 @@ def _close_conns_under(root: Path) -> None:
                 file_path = Path(row[2]).resolve() if row and row[2] else None
             except Exception:
                 continue
-            if file_path is None or not file_path.is_relative_to(root):
+            if file_path is None or not (
+                file_path.is_relative_to(resolved_root) or file_path.is_relative_to(root)
+            ):
                 continue
             try:
                 conn.close()

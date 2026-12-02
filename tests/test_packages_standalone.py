@@ -31,17 +31,19 @@ def _env_only_packages() -> dict:
 def _run(code: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, "-c", code], cwd=str(cwd or ROOT),
                           env=_env_only_packages(), capture_output=True,
-                          text=True, timeout=180)
+                          text=True, encoding="utf-8", errors="replace", timeout=180)
 
 
 class TestPackagesImportStandalone(unittest.TestCase):
     def test_core_imports_without_gui(self):
+        expected_root = str(ROOT.resolve())
         proc = _run(
+            "from pathlib import Path;"
             "import sys;"
             "import novel_core;"
             "from novel_core import config, db;"
             "assert 'gui' not in sys.modules, '导入内核时把 gui 也拖进来了';"
-            "assert config.ROOT_DIR.name == 'novel-lab', config.ROOT_DIR;"
+            f"assert config.ROOT_DIR.resolve() == Path({expected_root!r}), config.ROOT_DIR;"
             "print('ok')")
         self.assertEqual(proc.returncode, 0, proc.stderr[-500:])
         self.assertIn("ok", proc.stdout)
@@ -62,7 +64,7 @@ class TestPackagesImportStandalone(unittest.TestCase):
         proc = subprocess.run(
             [sys.executable, "-m", "novel_desktop.launch", "--check"],
             cwd=str(ROOT), env=_env_only_packages(), capture_output=True,
-            text=True, timeout=180)
+            text=True, encoding="utf-8", errors="replace", timeout=180)
         self.assertEqual(proc.returncode, 0, proc.stderr[-800:])
         self.assertIn("[check] import novel_desktop.server", proc.stdout)
 
