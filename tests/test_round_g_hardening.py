@@ -67,12 +67,13 @@ class TestRoundGHardening(unittest.TestCase):
         fake_kernel32.OpenProcess.return_value = 0
         with (
             mock.patch.object(os, "name", "nt"),
-            mock.patch("ctypes.WinDLL", return_value=fake_kernel32),
-            mock.patch("ctypes.set_last_error"),
-            mock.patch("ctypes.get_last_error", return_value=5),
+            mock.patch("ctypes.WinDLL", return_value=fake_kernel32, create=True) as win_dll_mock,
+            mock.patch("ctypes.set_last_error", create=True),
+            mock.patch("ctypes.get_last_error", return_value=5, create=True),
         ):
             self.assertTrue(proc.win_pid_is_alive(4321))
             self.assertTrue(proc.pid_is_alive(4321))
+        win_dll_mock.assert_called_with("kernel32", use_last_error=True)
 
     def test_secret_store_win_dpapi_uses_use_last_error_and_roundtrips(self):
         """secret_store 在 Windows 上经 WinDLL(use_last_error=True) 完成加解密与错误报告。"""
