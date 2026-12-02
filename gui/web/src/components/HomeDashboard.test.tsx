@@ -203,15 +203,14 @@ describe('HomeDashboard 双语国际化支持', () => {
       expect(slices).toContain('Distilled Rule=2')
       expect(slices).toContain('Genre Prose Index=1')
 
-      // 快捷操作入口卡片
+      // 快捷操作入口卡片（四大板块四宫格）
       expect(screen.getByText('Start Writing')).toBeInTheDocument()
-      expect(screen.getByText('Deconstruct')).toBeInTheDocument()
-      expect(screen.getByText('Import TXT & full-pipeline deconstruction')).toBeInTheDocument()
-      expect(screen.getByText('Asset Matrix')).toBeInTheDocument()
-      expect(screen.getByText('Browse genre packs & craft cards')).toBeInTheDocument()
-      expect(screen.getByText('Immersion Studio')).toBeInTheDocument()
-      expect(screen.getByText('3-Column Workspace · AI Copilot')).toBeInTheDocument()
-      expect(screen.getAllByText(/Enter/)).toHaveLength(3)
+      expect(screen.getByText('Narratology')).toBeInTheDocument()
+      expect(screen.getByText('5-pass hierarchical deconstruction & schema-validated primitives')).toBeInTheDocument()
+      expect(screen.getByText('Stylometry QA')).toBeInTheDocument()
+      expect(screen.getByText('Agent & MCP Runtime')).toBeInTheDocument()
+      expect(screen.getByText('Authoring Studio')).toBeInTheDocument()
+      expect(screen.getAllByText(/Enter/)).toHaveLength(4)
     } finally {
       removeStorage('novellab.locale')
     }

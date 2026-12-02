@@ -163,8 +163,32 @@ class TestModelInfo(unittest.TestCase):
     def test_returns_configured_flag(self):
         r = system_service.model_info()
         self.assertIn("configured", r)
+        self.assertIn("ready", r)
+        self.assertIn("execution_mode", r)
+        self.assertIn(r["execution_mode"], ("api_key", "agent_direct"))
         self.assertIn("models", r)
         self.assertIn("note", r)
+
+    def test_execution_mode_switches_with_any_model_ready(self):
+        from unittest import mock
+
+        from novel_core import engine_adapter
+
+        with mock.patch.object(engine_adapter, "any_model_ready", return_value=True):
+            st = system_service.system_status()
+            mi = system_service.model_info()
+            self.assertTrue(st["model"]["ready"])
+            self.assertEqual(st["model"]["execution_mode"], "api_key")
+            self.assertTrue(mi["ready"])
+            self.assertEqual(mi["execution_mode"], "api_key")
+
+        with mock.patch.object(engine_adapter, "any_model_ready", return_value=False):
+            st = system_service.system_status()
+            mi = system_service.model_info()
+            self.assertFalse(st["model"]["ready"])
+            self.assertEqual(st["model"]["execution_mode"], "agent_direct")
+            self.assertFalse(mi["ready"])
+            self.assertEqual(mi["execution_mode"], "agent_direct")
 
     def test_model_id_uses_adapter_id_key(self):
         """engine_adapter.list_models 返回 id/model_name，不得误读 model_id 致 id 为空。"""

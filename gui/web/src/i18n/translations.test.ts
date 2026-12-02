@@ -73,8 +73,8 @@ describe('TRANSLATIONS 国际化双语词典对齐与完整性校验', () => {
     expect(TRANSLATIONS.brand_initial['zh-CN']).toBe('暮')
     expect(TRANSLATIONS.brand_initial['en-US']).toBe('E')
 
-    expect(TRANSLATIONS.nav_home['zh-CN']).toBe('首页')
-    expect(TRANSLATIONS.nav_home['en-US']).toBe('Home')
+    expect(TRANSLATIONS.nav_home['zh-CN']).toBe('总览')
+    expect(TRANSLATIONS.nav_home['en-US']).toBe('Overview')
   })
 })
 

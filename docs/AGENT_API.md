@@ -36,15 +36,15 @@ python -m gui.server --no-browser --port 8000
 ```
 
 > **Windows 系统提示**：请使用 `python` 而非部分系统下的空壳别名 `python3`。
-> 用户数据目录默认 `~/.local/share/暮冬念春`（Windows: `%LOCALAPPDATA%\暮冬念春`），优先经 `NOVEL_LAB_DATA_DIR`（兼容 `XUAN_DATA_DIR`）环境变量重定向到隔离目录。
+> 用户数据目录默认 `~/.local/share/暮冬念春`（Windows: `%LOCALAPPDATA%\暮冬念春`），按 `EXOSCRIBE_DATA_DIR` > `NOVEL_LAB_DATA_DIR` > `XUAN_DATA_DIR` 环境变量重定向到隔离目录。
 
 ---
 
 ## 2. 安全与鉴权体系
 
 - **默认单机隔离**：默认硬绑定 `127.0.0.1`，无公网暴露。
-- **对外部署（可选）**：设 `NOVEL_LAB_HOST=0.0.0.0`（或具体网卡地址）可对外监听，但**必须同时设置 `NOVEL_LAB_TOKEN`**——否则 `_bind_port` 在启动期直接拒绝，不会带着空鉴权对外跑。默认模型无任何鉴权，靠「只有本机能连」自保，所以这个组合必须硬拦。
-- **Token 鉴权**：若设置了 `NOVEL_LAB_TOKEN`，请求必须携带请求头 `X-Auth-Token: <token>` 或查询参数 `?auth=<token>`。前端从页面 URL 的 `?auth=` 读取并自动附加到所有请求；SSE（EventSource 无法自定义头）走查询参数。
+- **对外部署（可选）**：设 `NOVEL_LAB_HOST=0.0.0.0`（或具体网卡地址）可对外监听，但**必须同时设置 `EXOSCRIBE_TOKEN` 或 `NOVEL_LAB_TOKEN`**——否则 `_bind_port` 在启动期直接拒绝，不会带着空鉴权对外跑。默认模型无任何鉴权，靠「只有本机能连」自保，所以这个组合必须硬拦。
+- **Token 鉴权**：若设置了 `EXOSCRIBE_TOKEN` / `NOVEL_LAB_TOKEN`，请求必须携带请求头 `X-Auth-Token: <token>` 或查询参数 `?auth=<token>`。前端从页面 URL 的 `?auth=` 读取并自动附加到所有请求；SSE（EventSource 无法自定义头）走查询参数。
 
 ### 安装版（桌面端运行中）如何接入
 
@@ -56,12 +56,13 @@ python -m gui.server --no-browser --port 8000
 2. 写 `<数据目录>/service.json`：`{pid, host, port, token_required, token, auth_header, started_at, version}`；
 3. 鉴权同时接受 `X-Handshake-Token`（浏览器）与 `X-Auth-Token: <Agent 令牌>`（Agent）。
 
-`novel` CLI 发现服务时**自动读取 service.json 里的令牌**，所以安装版上直接：
+`exoscribe` / `novel` CLI（含 `shell` 与 `mcp` 模式）发现服务时**自动读取 service.json 里的令牌**，未启动桌面端时也可凭 `mcp` / `shell` / `--auto-serve` 懒拉起本地服务，所以安装版上直接：
 
 ```bash
-novel health      # 探活
-novel status      # 系统状态
-novel books       # 书库
+exoscribe health       # 或 novel health（探活与执行模式检查）
+exoscribe status       # 系统状态
+exoscribe books        # 书库
+exoscribe mcp-config   # 一键生成 Claude / Cursor / Codex / Antigravity MCP 配置
 ```
 
 无需手工配置令牌。`novel health` 输出会把令牌脱敏为 `***`（避免贴日志泄漏）。
@@ -492,26 +493,31 @@ curl -s "$B/api/admin/audit" -b "nl_admin_session=<sid>"
 # 1. 开发期安装或直接指定 PYTHONPATH
 pip install -e packages/novel-cli
 
-# 2. 查看全部 26 条命令与 16 个 MCP 工具能力清单
+# 2. 查看全部 28 条命令与 23 个 MCP 工具能力清单（含 llm_mode / model_ready）
 novel capabilities
+novel models list              # 查看外部 API Key 就绪状态（api_key / agent_direct）
 
 # 3. 生命周期管理（与桌面端共存在同一数据目录）
 novel serve --detach           # 后台启动常驻服务并写 service.json
-novel health                   # 探活并打印 base_url
+novel health                   # 探活并打印 base_url 与 execution_mode
 novel stop                     # 仅停止由 novel serve 启动的服务（停桌面端需 --force）
 
-# 4. 全链路高频命令示例
+# 4. 全链路高频命令示例（有 API Key 优先调外部模型，无 Key 自动由 Agent 直接接管）
 novel import /abs/path/book.txt
-novel analyze <book_id> --mode offline
+novel analyze <book_id> --include-prompt   # auto 模式：有 Key 跑外部 LLM，无 Key 返回接管任务包
+novel takeover get <book_id>               # 无 Key 时拉取下一待处理 Pass Prompt 包
+novel takeover submit <book_id> pass1_structure --stdin
+novel takeover finish <book_id> --genre xuanhuan
 novel deslop --file chapter1.txt
 novel poison --file chapter1.txt
 novel check --file chapter1.txt --voice voice:campus-voice-card
 novel platform diagnose fanqie --file chapter1.txt
 novel essence assets --category style --genre xianxia
+novel project generate 我的小说 1 --voice voice:campus-voice-card --task "开篇冲突"
 novel project write 我的小说 1 --file chapter1.txt --title "第1章 初临"
 novel project export 我的小说 --format docx --out book.docx
 
-# 5. 启动零依赖 MCP stdio 服务器（支持 JSONL 与 Content-Length 帧，共 16 个工具）
+# 5. 启动零依赖 MCP stdio 服务器（支持 JSONL 与 Content-Length 帧，共 23 个工具）
 novel mcp
 ```
 

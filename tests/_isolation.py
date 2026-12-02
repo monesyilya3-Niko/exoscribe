@@ -106,7 +106,7 @@ def discover_data_path_constants() -> dict[str, Path]:
 def isolate_paths(tmp_root: Path) -> Iterator[dict[str, Path]]:
     """把全部 ``DATA_PATH_CONSTANTS`` 重定向到 ``tmp_root/<常量名小写>``，退出还原并删除。
 
-    同时设置 ``NOVEL_LAB_DATA_DIR`` 与 ``XUAN_DATA_DIR`` 为 ``str(tmp_root)``，
+    同时设置 ``EXOSCRIBE_DATA_DIR``、``NOVEL_LAB_DATA_DIR`` 与 ``XUAN_DATA_DIR`` 为 ``str(tmp_root)``，
     确保 ``scripts/llm_client.py`` 与 ``scripts/secret_store.py`` 等按环境变量
     解析用户数据目录的代码也完全隔离，不触碰真实平台用户数据目录（如 ``%LOCALAPPDATA%\\暮冬念春``）。
 
@@ -117,8 +117,10 @@ def isolate_paths(tmp_root: Path) -> Iterator[dict[str, Path]]:
     saved = {name: getattr(config, name) for name in DATA_PATH_CONSTANTS}
     saved_xuan = os.environ.get("XUAN_DATA_DIR")
     saved_novel_lab = os.environ.get("NOVEL_LAB_DATA_DIR")
+    saved_exoscribe = os.environ.get("EXOSCRIBE_DATA_DIR")
     os.environ["XUAN_DATA_DIR"] = str(tmp_root)
     os.environ["NOVEL_LAB_DATA_DIR"] = str(tmp_root)
+    os.environ["EXOSCRIBE_DATA_DIR"] = str(tmp_root)
     for name in DATA_PATH_CONSTANTS:
         setattr(config, name, tmp_root / name.lower())
     _svc_mod = sys.modules.get("gui.services")
@@ -135,6 +137,10 @@ def isolate_paths(tmp_root: Path) -> Iterator[dict[str, Path]]:
             os.environ.pop("NOVEL_LAB_DATA_DIR", None)
         else:
             os.environ["NOVEL_LAB_DATA_DIR"] = saved_novel_lab
+        if saved_exoscribe is None:
+            os.environ.pop("EXOSCRIBE_DATA_DIR", None)
+        else:
+            os.environ["EXOSCRIBE_DATA_DIR"] = saved_exoscribe
         for name, value in saved.items():
             setattr(config, name, value)
         _svc_mod = sys.modules.get("gui.services")

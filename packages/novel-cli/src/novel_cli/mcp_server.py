@@ -7,14 +7,52 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from . import __version__
-from .client import ServiceError, ServiceUnavailable
-from .io_utils import CommandError, client_from_args, quote_seg
+from .client import Client, ServiceError, ServiceUnavailable
+from .domain_commands import (
+    check_llm_availability,
+    cmd_capabilities,
+    run_smart_analyze,
+    run_smart_generate,
+    run_takeover_get,
+    run_takeover_submit,
+)
+from .io_utils import CommandError, quote_seg, resolve_service_info
+from .service_ctl import ensure_service_running, stop_service_by_root
 
 PROTOCOL_VERSION = "2024-11-05"
+_VALID_LOG_LEVELS = frozenset({
+    "debug", "info", "notice", "warning", "error", "critical", "alert", "emergency",
+})
+
+
+@dataclass
+class McpSession:
+    auto_serve: bool = True
+    keep_alive: bool = False
+    started_by_us: bool = False
+    log_level: str = "info"
+
+
+def _get_client(args: Any, root: Path, session: McpSession | None = None) -> Client:
+    auto_serve = session.auto_serve if session is not None else not bool(
+        getattr(args, "no_auto_serve", False)
+    )
+    if getattr(args, "base_url", None) or not auto_serve:
+        info = resolve_service_info(args, root)
+    else:
+        info, started = ensure_service_running(args, root, managed_by="novel-mcp")
+        if started and session is not None:
+            session.started_by_us = True
+    return Client(
+        info,
+        token=getattr(args, "token", None),
+        timeout=float(getattr(args, "timeout", 60.0) or 60.0),
+    )
 
 
 def _tool_def(name: str, description: str, properties: dict[str, Any],
@@ -164,12 +202,249 @@ TOOLS: list[dict[str, Any]] = [
         },
         ["method", "path"],
     ),
+    _tool_def(
+        "novel_models_status",
+        "查询外部 LLM 与 API Key 就绪状态，并返回执行模式建议（api_key 或 agent_direct）。",
+        {"model_id": {"type": "string", "description": "可选指定检查的模型 ID"}},
+    ),
+    _tool_def(
+        "novel_analyze",
+        "双模式智能拆书：mode=auto（默认）时有 API Key 用外部模型，无 Key 或鉴权/欠费熔断时自动切为 Agent 直接接管拆书。",
+        {
+            "book_id": {"type": "string", "description": "书籍 ID"},
+            "mode": {"type": "string", "description": "auto（默认）/ offline / start / full"},
+            "genre": {"type": "string", "description": "题材 slug，默认 unknown"},
+            "model_id": {"type": "string", "description": "可选外部模型 ID"},
+            "batch_size": {"type": "integer", "description": "可选批次字符上限"},
+            "wait": {"type": "boolean", "description": "走外部模型时是否等待任务结束（支持 401/402/403 自动降级接管）"},
+            "include_first_prompt": {"type": "boolean", "description": "切换 Agent 直接接管时是否一并附带首个待处理 Pass Prompt 包"},
+        },
+        ["book_id"],
+    ),
+    _tool_def(
+        "novel_takeover_get",
+        "无 API Key 时获取指定 Pass（或自动定位下一个未完成 Pass）的完整分析 Prompt 包。",
+        {
+            "book_id": {"type": "string", "description": "书籍 ID"},
+            "pass_name": {"type": "string", "description": "可选 pass1_structure..pass5_craft；省略时自动取下一待处理 Pass"},
+        },
+        ["book_id"],
+    ),
+    _tool_def(
+        "novel_takeover_submit",
+        "提交 Agent 直接推理产出的单 Pass JSON 结果并获取剩余 Pass 进度。",
+        {
+            "book_id": {"type": "string", "description": "书籍 ID"},
+            "pass_name": {"type": "string", "description": "pass1_structure..pass5_craft"},
+            "content": {"description": "Agent 产出的 JSON 字符串（可带 ```json 代码块）或 JSON 对象"},
+        },
+        ["book_id", "pass_name", "content"],
+    ),
+    _tool_def(
+        "novel_reports_generate",
+        "基于已提交的拆书 Pass/资产卡，纯离线组装整书资产卡并生成万字拆书/笔法双报告。",
+        {
+            "book_id": {"type": "string", "description": "书籍 ID"},
+            "genre": {"type": "string", "description": "可选题材 slug"},
+            "assemble": {"type": "boolean", "description": "是否先组装整书资产卡（默认 true）"},
+        },
+        ["book_id"],
+    ),
+    _tool_def(
+        "novel_writing_inject",
+        "基于资产卡（声线/结构/商业/笔法/题材包/蒸馏/文风卡）与项目上下文组装完整写作 System Prompt。",
+        {
+            "voice": {"type": "string", "description": "声线卡引用（如 voice:书名）"},
+            "genre_pack": {"type": "string", "description": "可选题材包引用"},
+            "structure": {"type": "string", "description": "可选结构卡引用"},
+            "commercial": {"type": "string", "description": "可选商业卡引用"},
+            "craft": {"type": "string", "description": "可选笔法卡引用"},
+            "distilled": {"type": "string", "description": "可选蒸馏卡引用"},
+            "prose_card": {"type": "string", "description": "可选文风卡引用"},
+            "project": {"type": "string", "description": "可选关联写作项目名"},
+            "chapter_no": {"type": "integer", "description": "可选章节号"},
+            "task_outline": {"type": "string", "description": "可选本章写作细纲"},
+            "save": {"type": "boolean", "description": "是否将 Prompt 落盘至 prompts/"},
+        },
+    ),
+    _tool_def(
+        "novel_writing_generate",
+        "双模式智能写章：有 API Key 用外部模型自动改写循环，无 Key 或鉴权/欠费熔断时返回组装上下文交由 Agent 直接撰写。",
+        {
+            "project": {"type": "string", "description": "项目名"},
+            "chapter_no": {"type": "integer", "description": "章节序号"},
+            "voice": {"type": "string", "description": "声线卡引用"},
+            "task": {"type": "string", "description": "本章剧情任务说明"},
+            "mode": {"type": "string", "description": "auto（默认）/ api / agent"},
+            "genre_pack": {"type": "string", "description": "可选题材包引用"},
+            "novel_name": {"type": "string", "description": "可选小说展示名"},
+            "words": {"type": "integer", "description": "可选目标字数"},
+            "target_score": {"type": "integer", "description": "可选目标一致性分"},
+            "wait": {"type": "boolean", "description": "走外部模型时是否等待写章任务完成"},
+        },
+        ["project", "chapter_no", "voice", "task"],
+    ),
 ]
 
 
-def call_tool(name: str, arguments: dict[str, Any], args: Any, root: Path) -> Any:
+RESOURCES: list[dict[str, str]] = [
+    {
+        "uri": "novel://status",
+        "name": "Exoscribe 系统与引擎状态",
+        "description": "当前工作空间磁盘占用、书库/资产统计、模型就绪度与路径配置。",
+        "mimeType": "application/json",
+    },
+    {
+        "uri": "novel://models",
+        "name": "模型与执行模式状态",
+        "description": "外部 LLM API Key 就绪清单与当前建议执行模式（api_key / agent_direct）。",
+        "mimeType": "application/json",
+    },
+    {
+        "uri": "novel://books",
+        "name": "已导入书库列表",
+        "description": "当前书库中的所有已导入/已拆解书籍索引。",
+        "mimeType": "application/json",
+    },
+    {
+        "uri": "novel://projects",
+        "name": "共享写作项目列表",
+        "description": "与桌面工作台实时共享的全部写作项目元数据。",
+        "mimeType": "application/json",
+    },
+    {
+        "uri": "novel://capabilities",
+        "name": "Exoscribe 全量能力清单",
+        "description": "四大板块 CLI 命令、MCP 工具/资源/提示词与退出码契约（支持离线读取）。",
+        "mimeType": "application/json",
+    },
+]
+_RESOURCE_URIS_SET = frozenset(r["uri"] for r in RESOURCES)
+
+PROMPTS: list[dict[str, Any]] = [
+    {
+        "name": "dissect_book",
+        "description": "按五遍分层解构规范对指定书籍执行双模式拆书、接管或产出万字报告。",
+        "arguments": [
+            {"name": "book_id", "description": "目标书籍 ID", "required": True},
+            {"name": "genre", "description": "题材 slug（如 campus-redemption）", "required": False},
+        ],
+    },
+    {
+        "name": "write_chapter",
+        "description": "注入叙事原语与项目上下文，按声线约束与双模式工作流撰写/改写章节。",
+        "arguments": [
+            {"name": "project", "description": "写作项目名", "required": True},
+            {"name": "chapter_no", "description": "目标章节序号", "required": True},
+            {"name": "voice", "description": "声线卡引用（如 voice:书名）", "required": False},
+            {"name": "task", "description": "本章剧情与细纲任务", "required": False},
+        ],
+    },
+    {
+        "name": "polish_chapter",
+        "description": "组合去 AI 味诊断、毒点扫描、情绪张力曲线与平台过稿审计润色章节。",
+        "arguments": [
+            {"name": "text", "description": "待润色章节正文", "required": True},
+            {"name": "platform_id", "description": "目标平台 ID（qidian/fanqie/jjwxc/royalroad/amazon_kdp/webnovel）", "required": False},
+        ],
+    },
+]
+_PROMPTS_BY_NAME = {p["name"]: p for p in PROMPTS}
+
+
+def read_resource(uri: str, args: Any, root: Path, session: McpSession | None = None) -> Any:
+    """读取单个 MCP Resource 数据（除 capabilities 外按需懒拉起本地服务）。"""
+    if uri == "novel://capabilities":
+        data, _ = cmd_capabilities(args, root)
+        return data
+    client = _get_client(args, root, session)
+    if uri == "novel://status":
+        return client.get("/api/system/status")
+    if uri == "novel://models":
+        return check_llm_availability(client)
+    if uri == "novel://books":
+        return client.get("/api/books")
+    if uri == "novel://projects":
+        return client.get("/api/writing/projects")
+    raise CommandError(f"未知资源 URI：{uri}", kind="usage", exit_code=2)
+
+
+def get_prompt(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    """构建单个 MCP Prompt 消息载荷。"""
+    pdef = _PROMPTS_BY_NAME.get(name)
+    if pdef is None:
+        raise CommandError(f"未知 Prompt：{name}", kind="usage", exit_code=2)
+    a = arguments if isinstance(arguments, dict) else {}
+
+    if name == "dissect_book":
+        book_id = str(a.get("book_id") or "").strip()
+        if not book_id:
+            raise CommandError("Prompt dissect_book 缺少必填参数 book_id", kind="usage", exit_code=2)
+        genre = str(a.get("genre") or "unknown").strip() or "unknown"
+        text = (
+            f"请使用 Exoscribe 对书籍 `{book_id}`（题材 `{genre}`）执行分层叙事解构：\n"
+            "1. 先调用 `novel_models_status` 确认当前模式（`api_key` 或 `agent_direct`）；\n"
+            "2. 调用 `novel_analyze`（mode=`auto`，genre=`" + genre + "`，include_first_prompt=true）；\n"
+            "3. 若处于 `agent_direct` 模式，依次调用 `novel_takeover_get` 与 `novel_takeover_submit` 完成 5 个 Pass；\n"
+            "4. 全部 Pass 提交后调用 `novel_reports_generate` 纯离线组装整书资产卡与万字双报告，并通过 `novel_book_results` 校验四条铁律。"
+        )
+    elif name == "write_chapter":
+        project = str(a.get("project") or "").strip()
+        chapter_raw = a.get("chapter_no")
+        if not project or chapter_raw in (None, ""):
+            raise CommandError("Prompt write_chapter 缺少必填参数 project 或 chapter_no",
+                               kind="usage", exit_code=2)
+        voice = str(a.get("voice") or "").strip() or "（请先通过 novel_assets_list 选择 voice 资产）"
+        task = str(a.get("task") or "").strip() or "（请结合前文伏笔推进主线冲突）"
+        text = (
+            f"请为共享写作项目 `{project}` 撰写第 `{chapter_raw}` 章：\n"
+            f"- 声线锚点：{voice}\n"
+            f"- 本章任务：{task}\n"
+            "执行步骤：\n"
+            "1. 调用 `novel_writing_inject` 组装含原语资产与前文上下文的完整 System Prompt；\n"
+            "2. 调用 `novel_writing_generate`（mode=`auto`）：若返回 `agent_direct` 与上下文 Prompt，由你直接高质量成稿并调用 `novel_writing_save_chapter` 落盘；\n"
+            "3. 成稿后依次执行 `novel_quality_check`、`novel_deslop`、`novel_poison_check` 与 `novel_tension_analysis` 确定性审计。"
+        )
+    elif name == "polish_chapter":
+        chapter_text = str(a.get("text") or "")
+        if not chapter_text.strip():
+            raise CommandError("Prompt polish_chapter 缺少必填参数 text", kind="usage", exit_code=2)
+        platform_id = str(a.get("platform_id") or "").strip()
+        plat_step = (
+            f"4. 调用 `novel_platform_diagnose`（platform_id=`{platform_id}`）做平台签约过稿诊断。\n"
+            if platform_id
+            else ""
+        )
+        text = (
+            "请对以下章节正文执行确定性文体学审计并给出最小破坏性的重写建议：\n"
+            "1. 调用 `novel_deslop` 检查空泛修辞与 AI 腔；\n"
+            "2. 调用 `novel_poison_check` 与 `novel_constitution_check` 排查毒点与设定矛盾；\n"
+            "3. 调用 `novel_tension_analysis` 检查章节情绪张力波形；\n"
+            f"{plat_step}\n待审正文：\n{chapter_text}"
+        )
+    else:  # pragma: no cover
+        raise CommandError(f"未知 Prompt：{name}", kind="usage", exit_code=2)
+
+    return {
+        "description": pdef["description"],
+        "messages": [
+            {
+                "role": "user",
+                "content": {"type": "text", "text": text},
+            }
+        ],
+    }
+
+
+def call_tool(
+    name: str,
+    arguments: dict[str, Any],
+    args: Any,
+    root: Path,
+    session: McpSession | None = None,
+) -> Any:
     """分发单个 MCP 工具调用并返回结果数据；参数/服务异常向上抛出供外层打包。"""
-    client = client_from_args(args, root)
+    client = _get_client(args, root, session)
     a = arguments if isinstance(arguments, dict) else {}
 
     if name == "novel_health":
@@ -254,19 +529,97 @@ def call_tool(name: str, arguments: dict[str, Any], args: Any, root: Path) -> An
             params=a.get("params") if isinstance(a.get("params"), dict) else None,
             body=a.get("body") if isinstance(a.get("body"), dict) else None,
         )
+    if name == "novel_models_status":
+        return check_llm_availability(
+            client,
+            model_id=str(a["model_id"]) if a.get("model_id") else None,
+        )
+    if name == "novel_analyze":
+        return run_smart_analyze(
+            client,
+            str(a.get("book_id") or ""),
+            mode=str(a.get("mode") or "auto"),
+            genre=str(a.get("genre") or "unknown"),
+            model_id=str(a["model_id"]) if a.get("model_id") else None,
+            batch_size=int(a["batch_size"]) if a.get("batch_size") is not None else None,
+            wait=bool(a.get("wait", False)),
+            timeout=float(a.get("timeout", 60.0) or 60.0),
+            poll_interval=float(a.get("poll_interval", 1.0) or 1.0),
+            include_prompt=bool(a.get("include_first_prompt", False)),
+        )
+    if name == "novel_takeover_get":
+        return run_takeover_get(
+            client,
+            str(a.get("book_id") or ""),
+            pass_name=str(a["pass_name"]) if a.get("pass_name") else None,
+        )
+    if name == "novel_takeover_submit":
+        return run_takeover_submit(
+            client,
+            str(a.get("book_id") or ""),
+            str(a.get("pass_name") or ""),
+            a.get("content"),
+        )
+    if name == "novel_reports_generate":
+        body = {"assemble": bool(a.get("assemble", True))}
+        if a.get("genre"):
+            body["genre"] = str(a["genre"])
+        return client.post(
+            f"/api/book/{quote_seg(str(a.get('book_id') or ''))}/reports",
+            body,
+        )
+    if name == "novel_writing_inject":
+        inj_body: dict[str, Any] = {}
+        for k in (
+            "voice", "structure", "commercial", "genre_pack",
+            "craft", "distilled", "prose_card", "project", "task_outline",
+        ):
+            if a.get(k) is not None:
+                inj_body[k] = str(a[k])
+        if a.get("chapter_no") is not None:
+            inj_body["chapter_no"] = int(a["chapter_no"])
+        if a.get("save") is not None:
+            inj_body["save"] = bool(a["save"])
+        return client.post("/api/writing/inject", inj_body)
+    if name == "novel_writing_generate":
+        return run_smart_generate(
+            client,
+            project=str(a.get("project") or ""),
+            chapter_no=int(a.get("chapter_no") or 1),
+            voice=str(a.get("voice") or ""),
+            task=str(a.get("task") or ""),
+            mode=str(a.get("mode") or "auto"),
+            genre_pack=str(a["genre_pack"]) if a.get("genre_pack") else None,
+            novel_name=str(a["novel_name"]) if a.get("novel_name") else None,
+            prompt=str(a["prompt"]) if a.get("prompt") else None,
+            words=int(a["words"]) if a.get("words") is not None else None,
+            target_score=int(a["target_score"]) if a.get("target_score") is not None else None,
+            quality_target=int(a["quality_target"]) if a.get("quality_target") is not None else None,
+            wait=bool(a.get("wait", False)),
+            timeout=float(a.get("timeout", 180.0) or 180.0),
+            poll_interval=float(a.get("poll_interval", 1.0) or 1.0),
+        )
     raise CommandError(f"未知工具：{name}", kind="usage", exit_code=2)
 
 
-def handle_message(msg: dict[str, Any], args: Any, root: Path) -> dict[str, Any] | None:
+def handle_message(
+    msg: dict[str, Any],
+    args: Any,
+    root: Path,
+    session: McpSession | None = None,
+) -> dict[str, Any] | None:
     """处理单条 JSON-RPC 2.0 消息；通知（无 id）返回 None。"""
     msg_id = msg.get("id")
     method = str(msg.get("method") or "")
     params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
 
-    if msg_id is None and method.startswith("notifications/"):
+    if msg_id is None and (method.startswith("notifications/") or method == "initialized"):
         return None
-    if msg_id is None and method == "initialized":
-        return None
+
+    active_session = session or McpSession(
+        auto_serve=not bool(getattr(args, "no_auto_serve", False)),
+        keep_alive=bool(getattr(args, "keep_alive", False)),
+    )
 
     def ok_resp(result: Any) -> dict[str, Any]:
         return {"jsonrpc": "2.0", "id": msg_id, "result": result}
@@ -278,10 +631,21 @@ def handle_message(msg: dict[str, Any], args: Any, root: Path) -> dict[str, Any]
         req_ver = params.get("protocolVersion") or PROTOCOL_VERSION
         return ok_resp({
             "protocolVersion": str(req_ver),
-            "capabilities": {"tools": {}},
-            "serverInfo": {"name": "novel-lab", "version": __version__},
+            "capabilities": {
+                "tools": {},
+                "resources": {},
+                "prompts": {},
+                "logging": {},
+            },
+            "serverInfo": {"name": "exoscribe", "version": __version__},
         })
     if method == "ping":
+        return ok_resp({})
+    if method == "logging/setLevel":
+        level = str(params.get("level") or "").strip().lower()
+        if level not in _VALID_LOG_LEVELS:
+            return err_resp(-32602, f"logging/setLevel 非法级别：{level!r}")
+        active_session.log_level = level
         return ok_resp({})
     if method == "tools/list":
         return ok_resp({"tools": TOOLS})
@@ -291,7 +655,7 @@ def handle_message(msg: dict[str, Any], args: Any, root: Path) -> dict[str, Any]
         if not tname:
             return err_resp(-32602, "tools/call 缺少 name 参数")
         try:
-            res = call_tool(tname, targs, args, root)
+            res = call_tool(tname, targs, args, root, session=active_session)
             return ok_resp({
                 "content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}],
                 "isError": False,
@@ -304,6 +668,38 @@ def handle_message(msg: dict[str, Any], args: Any, root: Path) -> dict[str, Any]
                 "content": [{"type": "text", "text": text}],
                 "isError": True,
             })
+    if method == "resources/list":
+        return ok_resp({"resources": RESOURCES})
+    if method == "resources/read":
+        uri = str(params.get("uri") or "").strip()
+        if not uri:
+            return err_resp(-32602, "resources/read 缺少 uri 参数")
+        if uri not in _RESOURCE_URIS_SET:
+            return err_resp(-32602, f"未知资源 URI：{uri}")
+        try:
+            data = read_resource(uri, args, root, session=active_session)
+            return ok_resp({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": json.dumps(data, ensure_ascii=False, indent=2),
+                }],
+            })
+        except (CommandError, ServiceUnavailable, ServiceError, ValueError, TypeError) as exc:
+            detail = exc.message if hasattr(exc, "message") else str(exc)
+            return err_resp(-32000, detail)
+    if method == "prompts/list":
+        return ok_resp({"prompts": PROMPTS})
+    if method == "prompts/get":
+        pname = str(params.get("name") or "").strip()
+        pargs = params.get("arguments") or {}
+        if not pname:
+            return err_resp(-32602, "prompts/get 缺少 name 参数")
+        try:
+            return ok_resp(get_prompt(pname, pargs))
+        except (CommandError, ValueError, TypeError) as exc:
+            detail = exc.message if hasattr(exc, "message") else str(exc)
+            return err_resp(-32602, detail)
 
     if msg_id is None:
         return None
@@ -346,32 +742,43 @@ def _write_message(buf_out, payload: dict[str, Any], framing: str) -> None:
 
 
 def run_stdio(args: Any, root: Path) -> int:
-    """运行 MCP stdio 主循环直到 EOF。"""
+    """运行 MCP stdio 主循环直到 EOF；必要时自动拉起服务并在退出时回收。"""
     buf_in = getattr(sys.stdin, "buffer", None)
     buf_out = getattr(sys.stdout, "buffer", None)
     if buf_in is None or buf_out is None:
         raise CommandError("MCP 模式需要标准二进制流 stdin/stdout", kind="runtime", exit_code=1)
 
-    while True:
-        try:
-            msg, framing = _read_message(buf_in)
-        except (ValueError, json.JSONDecodeError) as exc:
-            _write_message(
-                buf_out,
-                {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}},
-                "jsonl",
-            )
-            continue
-        if msg is None:
-            break
-        if not isinstance(msg, dict):
-            _write_message(
-                buf_out,
-                {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}},
-                framing,
-            )
-            continue
-        resp = handle_message(msg, args, root)
-        if resp is not None:
-            _write_message(buf_out, resp, framing)
+    session = McpSession(
+        auto_serve=not bool(getattr(args, "no_auto_serve", False)),
+        keep_alive=bool(getattr(args, "keep_alive", False)),
+    )
+    try:
+        while True:
+            try:
+                msg, framing = _read_message(buf_in)
+            except (ValueError, json.JSONDecodeError) as exc:
+                _write_message(
+                    buf_out,
+                    {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}},
+                    "jsonl",
+                )
+                continue
+            if msg is None:
+                break
+            if not isinstance(msg, dict):
+                _write_message(
+                    buf_out,
+                    {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}},
+                    framing,
+                )
+                continue
+            resp = handle_message(msg, args, root, session=session)
+            if resp is not None:
+                _write_message(buf_out, resp, framing)
+    finally:
+        if session.started_by_us and not session.keep_alive:
+            try:
+                stop_service_by_root(root)
+            except CommandError:
+                pass
     return 0

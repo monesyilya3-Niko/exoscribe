@@ -10,7 +10,7 @@
 
 | 顺序 | 文件 | 读它解决什么 |
 |---|---|---|
-| 1 | [README.md](README.md) ｜ [EN](README.en.md) | 这是什么、怎么装、怎么跑 |
+| 1 | [README.md](README.md) ｜ [中文](README_ZH.md) | 这是什么、怎么装、怎么跑 |
 | 2 | [CORE_PHILOSOPHY.md](CORE_PHILOSOPHY.md) ｜ [EN](CORE_PHILOSOPHY_EN.md) | 👑 为什么这样设计——最高宪章，四条铁律 |
 | 3 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | 完整使用手册、流程图、快捷键 |
 | 4 | [docs/internal/HANDOFF_2026-11-11.md](docs/internal/HANDOFF_2026-11-11.md) | **接手开发先读这份**——54 个提交的完整记录、41 项修复、仓库整理与双语化、已知环境问题 |
@@ -40,7 +40,7 @@
 
 | 文件 | 读者 | 内容 |
 |---|---|---|
-| [packages/novel-cli/README.md](../packages/novel-cli/README.md) | 外部终端 / MCP Agent | `novel` CLI（26 命令）+ `novel mcp`（16 工具）手册 |
+| [packages/novel-cli/README.md](../packages/novel-cli/README.md) | 外部终端 / MCP Agent | `exoscribe` / `novel` CLI（30 命令，四大板块）+ `mcp`（23 工具 / 5 资源 / 3 提示词）手册 |
 | [docs/AGENT_API.md](docs/AGENT_API.md) | 外部桌面 Agent | HTTP RESTful API 完整手册 + Python SDK |
 | [docs/ARCHITECTURE_dual_product.md](docs/ARCHITECTURE_dual_product.md) | 架构与双产品设计 | 单仓三包架构（Agent 版 + 桌面版） |
 | [MODELS.md](MODELS.md) | 配置模型的人 | 支持的模型协议、参数、成本 |
@@ -119,7 +119,7 @@
 
 | Order | File | What it answers |
 |---|---|---|
-| 1 | [README.en.md](README.en.md) ｜ [中文](README.md) | What is this, how to install, how to run |
+| 1 | [README.md](README.md) ｜ [中文](README_ZH.md) | What is this, how to install, how to run |
 | 2 | [CORE_PHILOSOPHY_EN.md](CORE_PHILOSOPHY_EN.md) ｜ [中文](CORE_PHILOSOPHY.md) | 👑 Why it is built this way — supreme charter, four iron laws |
 | 3 | [AGENTS.md](AGENTS.md) | Executable hard constraints (Chinese) |
 
@@ -140,7 +140,7 @@ When documents disagree, this is the precedence order:
 
 | File | Audience |
 |---|---|
-| [packages/novel-cli/README.md](../packages/novel-cli/README.md) | Terminal / MCP agents — `novel` CLI (26 commands) & `novel mcp` (16 tools) |
+| [packages/novel-cli/README.md](../packages/novel-cli/README.md) | Terminal / MCP agents — `exoscribe` / `novel` CLI (30 commands, 4 pillars) & `mcp` (23 tools / 5 resources / 3 prompts) |
 | [docs/AGENT_API.md](docs/AGENT_API.md) | External desktop agents — full HTTP API manual |
 | [docs/ARCHITECTURE_dual_product.md](docs/ARCHITECTURE_dual_product.md) | Dual-product monorepo architecture (Agent edition + Desktop edition) |
 | [MODELS.md](MODELS.md) | Model protocol support and pricing |

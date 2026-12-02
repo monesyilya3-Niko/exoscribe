@@ -106,17 +106,40 @@ class TestAgentInfoEndpoint(unittest.TestCase):
         self.assertEqual(data["agent_version"], core_ver)
         mcp = data.get("mcp") or {}
         self.assertEqual(mcp.get("transport"), "stdio")
+        self.assertTrue(mcp.get("auto_serve"))
+        self.assertEqual(mcp.get("capabilities"), ["tools", "resources", "prompts"])
         self.assertEqual(
             (mcp.get("config_json") or {}).get("mcpServers", {}).get("novel-lab"),
             {"command": "novel", "args": ["mcp"]},
         )
+        self.assertIn("exoscribe", (mcp.get("fallback_config_json") or {}).get("mcpServers", {}))
+        self.assertEqual((data.get("cli") or {}).get("aliases"), ["novel", "exoscribe"])
         cmd_ids = {c.get("id") for c in data.get("commands") or []}
-        self.assertTrue({"capabilities", "mcp"}.issubset(cmd_ids))
+        self.assertTrue({"capabilities", "mcp", "shell", "mcp-config"}.issubset(cmd_ids))
 
         router.RUNTIME.update({"env_token": True})
         self.assertEqual(self._call()["auth_mode"], "env_token")
         router.RUNTIME.update({"env_token": False, "handshake": False, "token_required": False})
         self.assertEqual(self._call()["auth_mode"], "none")
+
+    def test_reports_llm_mode_api_key_vs_agent_direct(self):
+        """model_ready=True 时报告 api_key，否则报告 agent_direct 并包含 novel models list。"""
+        from unittest import mock
+
+        from novel_core import engine_adapter
+
+        router.RUNTIME.update({"host": "127.0.0.1", "port": 8123})
+        with mock.patch.object(engine_adapter, "any_model_ready", return_value=True):
+            d_api = self._call()
+            self.assertTrue(d_api["model_ready"])
+            self.assertEqual(d_api["llm_mode"], "api_key")
+
+        with mock.patch.object(engine_adapter, "any_model_ready", return_value=False):
+            d_direct = self._call()
+            self.assertFalse(d_direct["model_ready"])
+            self.assertEqual(d_direct["llm_mode"], "agent_direct")
+            cmd_ids = {c.get("id") for c in d_direct.get("commands") or []}
+            self.assertIn("models", cmd_ids)
 
 
 if __name__ == "__main__":

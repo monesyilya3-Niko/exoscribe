@@ -49,13 +49,18 @@ def user_config_dir() -> Path:
     快照无法被 patch 重定向的事故（system_service 的 _SETTINGS_FILE）。
 
     与 gui/config.py::_user_data_dir() 同口径，但 scripts/ 不得 import gui/
-    （依赖方向禁令），故此处独立实现；支持 NOVEL_LAB_DATA_DIR / XUAN_DATA_DIR
-    覆盖供测试隔离与双产品线统一定向。
+    （依赖方向禁令），故此处独立实现；支持 EXOSCRIBE_DATA_DIR / NOVEL_LAB_DATA_DIR /
+    XUAN_DATA_DIR 覆盖供测试隔离与双产品线统一定向。
     """
     import os
     import sys as _sys
 
-    override = (os.environ.get("NOVEL_LAB_DATA_DIR") or os.environ.get("XUAN_DATA_DIR") or "").strip()
+    override = (
+        os.environ.get("EXOSCRIBE_DATA_DIR")
+        or os.environ.get("NOVEL_LAB_DATA_DIR")
+        or os.environ.get("XUAN_DATA_DIR")
+        or ""
+    ).strip()
     if override:
         return Path(override) / "config"
     if _sys.platform == "win32":
@@ -75,8 +80,15 @@ def resolve_models_file() -> Path:
 
 
 def resolve_secrets_dir() -> Path:
-    """密钥目录：用户目录优先；那里还没有密钥时回落到仓库 config（兼容旧布局）。"""
+    """密钥目录：用户目录优先；显式隔离时绝不回落仓库 config，否则兼容旧布局回落。"""
     user = user_config_dir()
+    if (
+        os.environ.get("EXOSCRIBE_DATA_DIR")
+        or os.environ.get("NOVEL_LAB_DATA_DIR")
+        or os.environ.get("XUAN_DATA_DIR")
+        or ""
+    ).strip():
+        return user
     if (user / ".secrets.bin").exists() or (user / ".secrets.json").exists():
         return user
     if (CONFIG_DIR / ".secrets.bin").exists() or (CONFIG_DIR / ".secrets.json").exists():
@@ -258,7 +270,9 @@ def load_secrets() -> dict:
 
 def save_secrets(secrets: dict):
     import secret_store
-    secret_store.save_secrets(secrets, resolve_secrets_dir())
+    d = user_config_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    secret_store.save_secrets(secrets, d)
 
 
 def resolve_api_key(model_id: str, model: dict) -> str:

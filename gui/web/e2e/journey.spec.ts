@@ -63,7 +63,7 @@ async function fetchGenres(baseURL: string): Promise<string[]> {
 async function importBookViaUI(page: Page, name: string): Promise<string> {
   const fp = makeBookFile(name)
   await page.goto('/')
-  await page.getByRole('button', { name: '分析拆书', exact: true }).first().click()
+  await page.getByTestId('nav-analysis').click()
   const fileInput = page.locator('input[type="file"]').first()
   await expect(fileInput).toBeAttached({ timeout: 10_000 })
   const [resp] = await Promise.all([
@@ -84,7 +84,7 @@ test.describe('用户旅程', () => {
     const before = await bookCount(baseURL!)
     const fp = makeBookFile(uniqueName('journey'))
     await page.goto('/')
-    await page.getByRole('button', { name: '分析拆书', exact: true }).first().click()
+    await page.getByTestId('nav-analysis').click()
     const fileInput = page.locator('input[type="file"]').first()
     await expect(fileInput).toBeAttached({ timeout: 10_000 })
     await fileInput.setInputFiles(fp)
@@ -194,7 +194,7 @@ test.describe('P0-4 题材必填链路', () => {
   test('题材接口失败时显示错误提示', async ({ page }) => {
     await page.route('**/api/genres', (route) => route.abort())
     await page.goto('/')
-    await page.getByRole('button', { name: '分析拆书', exact: true }).first().click()
+    await page.getByTestId('nav-analysis').click()
     await expect(page.getByText('题材列表加载失败，请刷新重试')).toBeVisible({ timeout: 10_000 })
   })
 })

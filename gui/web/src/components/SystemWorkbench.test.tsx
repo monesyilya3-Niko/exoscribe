@@ -298,6 +298,7 @@ describe('SystemWorkbench Agent 接入信息', () => {
       authMode: 'desktop_auto',
       serviceWritten: true,
       agentVersion: '1.4.0',
+      llmMode: 'api_key',
       dataDir: '/data/暮冬念春',
       dataDirShared: true,
       commands: [
@@ -306,11 +307,17 @@ describe('SystemWorkbench Agent 接入信息', () => {
       ],
       mcp: {
         transport: 'stdio',
+        autoServe: true,
         command: 'novel',
         args: ['mcp'],
         configJson: {
           mcpServers: {
             'novel-lab': { command: 'novel', args: ['mcp'] },
+          },
+        },
+        fallbackConfigJson: {
+          mcpServers: {
+            exoscribe: { command: 'python', args: ['-m', 'novel_cli', 'mcp'] },
           },
         },
       },
@@ -325,8 +332,11 @@ describe('SystemWorkbench Agent 接入信息', () => {
       expect(screen.getByText(/桌面自动签发/)).toBeInTheDocument()
       expect(screen.getByText('发现文件已就绪')).toBeInTheDocument()
       expect(screen.getByText('Agent 版本：v1.4.0')).toBeInTheDocument()
+      expect(screen.getByText('调用模式：优先外部 API Key')).toBeInTheDocument()
+      expect(screen.getByText('自动拉起服务')).toBeInTheDocument()
       expect(screen.getByText(/MCP 客户端接入配置/)).toBeInTheDocument()
       expect(screen.getByRole('button', { name: '复制 MCP 配置' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '复制免安装 MCP 配置' })).toBeInTheDocument()
       // 两版共用数据目录要写清楚，否则用户不知道 Agent 的成果在哪看
       expect(screen.getByText(/\/data\/暮冬念春/)).toBeInTheDocument()
     })
@@ -357,6 +367,7 @@ describe('SystemWorkbench Agent 接入信息', () => {
       tokenRequired: false,
       authMode: 'none',
       serviceWritten: false,
+      llmMode: 'agent_direct',
       dataDir: '/d',
       commands: [],
       mcp: {
@@ -373,6 +384,7 @@ describe('SystemWorkbench Agent 接入信息', () => {
       expect(screen.getByText('Agent Access (terminal edition)')).toBeInTheDocument()
       expect(screen.getByText(/disabled \(loopback access only\)/)).toBeInTheDocument()
       expect(screen.getByText('service.json not written')).toBeInTheDocument()
+      expect(screen.getByText('Mode: Direct Agent takeover (no API Key)')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Copy MCP Config' })).toBeInTheDocument()
     })
   })

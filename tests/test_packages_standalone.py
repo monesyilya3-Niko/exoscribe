@@ -22,7 +22,7 @@ PKG_PATHS = [
 
 def _env_only_packages() -> dict:
     env = {k: v for k, v in os.environ.items()
-           if k not in ("PYTHONPATH", "XUAN_DATA_DIR", "NOVEL_LAB_DATA_DIR")}
+           if k not in ("PYTHONPATH", "XUAN_DATA_DIR", "NOVEL_LAB_DATA_DIR", "EXOSCRIBE_DATA_DIR")}
     env["PYTHONPATH"] = os.pathsep.join(str(p) for p in PKG_PATHS if p.is_dir())
     env["PYTHONIOENCODING"] = "utf-8"
     return env

@@ -24,11 +24,11 @@ APP_DIR_NAME = "暮冬念春"
 def data_dir(explicit: str | None = None) -> Path:
     """数据根目录。
 
-    优先级：显式参数 > ``NOVEL_LAB_DATA_DIR`` > ``XUAN_DATA_DIR`` > 平台默认。
+    优先级：显式参数 > ``EXOSCRIBE_DATA_DIR`` > ``NOVEL_LAB_DATA_DIR`` > ``XUAN_DATA_DIR`` > 平台默认。
     """
     if explicit:
         return Path(explicit).expanduser().resolve()
-    for env in ("NOVEL_LAB_DATA_DIR", "XUAN_DATA_DIR"):
+    for env in ("EXOSCRIBE_DATA_DIR", "NOVEL_LAB_DATA_DIR", "XUAN_DATA_DIR"):
         val = os.environ.get(env)
         if val:
             return Path(val).expanduser().resolve()

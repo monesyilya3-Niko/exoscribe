@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import urllib.parse
 from pathlib import Path
@@ -130,7 +131,18 @@ def resolve_service_info(args, root: Path) -> ServiceInfo:
 
 
 def client_from_args(args, root: Path) -> Client:
-    info = resolve_service_info(args, root)
+    auto_serve_env = (
+        os.environ.get("EXOSCRIBE_AUTO_SERVE") == "1"
+        or os.environ.get("NOVEL_LAB_AUTO_SERVE") == "1"
+    )
+    if not getattr(args, "base_url", None) and (
+        bool(getattr(args, "auto_serve", False)) or auto_serve_env
+    ):
+        from .service_ctl import ensure_service_running
+
+        info, _ = ensure_service_running(args, root, managed_by="novel-cli")
+    else:
+        info = resolve_service_info(args, root)
     return Client(
         info,
         token=getattr(args, "token", None),

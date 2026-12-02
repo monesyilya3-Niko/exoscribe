@@ -566,8 +566,10 @@ class TestLoadAndSaveModels(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self._orig_env = os.environ.get("XUAN_DATA_DIR")
         self._orig_nld_env = os.environ.get("NOVEL_LAB_DATA_DIR")
+        self._orig_exo_env = os.environ.get("EXOSCRIBE_DATA_DIR")
         os.environ["XUAN_DATA_DIR"] = self.temp_dir.name
         os.environ["NOVEL_LAB_DATA_DIR"] = self.temp_dir.name
+        os.environ["EXOSCRIBE_DATA_DIR"] = self.temp_dir.name
         self.cfg_dir = Path(self.temp_dir.name) / "config"
         self.cfg_dir.mkdir(parents=True, exist_ok=True)
         self.cfg_file = self.cfg_dir / "models.json"
@@ -581,6 +583,10 @@ class TestLoadAndSaveModels(unittest.TestCase):
             os.environ.pop("NOVEL_LAB_DATA_DIR", None)
         else:
             os.environ["NOVEL_LAB_DATA_DIR"] = self._orig_nld_env
+        if self._orig_exo_env is None:
+            os.environ.pop("EXOSCRIBE_DATA_DIR", None)
+        else:
+            os.environ["EXOSCRIBE_DATA_DIR"] = self._orig_exo_env
         self.temp_dir.cleanup()
 
     def test_load_models_when_file_not_exist(self):
@@ -625,6 +631,20 @@ class TestLoadAndSaveModels(unittest.TestCase):
         llm_client.save_models(test_cfg)
         loaded = llm_client.load_models()
         self.assertEqual(loaded["models"]["m1"]["model_name"], "test-m1")
+
+    def test_secrets_dir_isolated_under_data_dir_override(self):
+        """设置 NOVEL_LAB_DATA_DIR/XUAN_DATA_DIR 时，读写密钥不得回落或污染仓库 config/。"""
+        fake_cfg = Path(self.temp_dir.name) / "fake_repo_config"
+        fake_cfg.mkdir(parents=True, exist_ok=True)
+        fake_sec = fake_cfg / ".secrets.json"
+        fake_sec.write_text('{"leaked": "sk-repo"}', encoding="utf-8")
+        with mock.patch.object(llm_client, "CONFIG_DIR", fake_cfg):
+            self.assertEqual(llm_client.resolve_secrets_dir(), self.cfg_dir)
+            self.assertEqual(llm_client.load_secrets(), {})
+            llm_client.save_secrets({"iso": "sk-iso"})
+            self.assertEqual(llm_client.load_secrets(), {"iso": "sk-iso"})
+        self.assertEqual(json.loads(fake_sec.read_text(encoding="utf-8")), {"leaked": "sk-repo"})
+        self.assertFalse((fake_cfg / ".secrets.bin").exists())
 
 
 class TestTestModelAndCLI(unittest.TestCase):

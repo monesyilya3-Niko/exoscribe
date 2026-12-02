@@ -72,16 +72,25 @@ DEFAULT_PORT = 8000
 # 默认批次大小（字符数），单批文本不超过该值。
 DEFAULT_BATCH_SIZE = 4000
 
+def _data_dir_override() -> str:
+    return (
+        os.environ.get("EXOSCRIBE_DATA_DIR")
+        or os.environ.get("NOVEL_LAB_DATA_DIR")
+        or os.environ.get("XUAN_DATA_DIR")
+        or ""
+    ).strip()
+
+
 def _user_data_dir() -> Path:
     r"""平台用户数据目录（桌面端运行时数据归宿）。
 
     - Windows: %LOCALAPPDATA%\暮冬念春
     - macOS: ~/Library/Application Support/暮冬念春
     - Linux: ~/.local/share/暮冬念春
-    可经 NOVEL_LAB_DATA_DIR 或 XUAN_DATA_DIR 环境变量覆盖（测试/便携模式）。
+    可经 EXOSCRIBE_DATA_DIR / NOVEL_LAB_DATA_DIR / XUAN_DATA_DIR 环境变量覆盖（测试/便携模式）。
     旧版 xuan 目录数据自动迁移（见 _migrate_legacy_state）。
     """
-    override = (os.environ.get("NOVEL_LAB_DATA_DIR") or os.environ.get("XUAN_DATA_DIR") or "").strip()
+    override = _data_dir_override()
     if override:
         return Path(override).expanduser()
     if sys.platform == "win32":
@@ -159,7 +168,7 @@ def _migrate_legacy_state(target: Path) -> None:
     ]
     # xuan -> 暮冬念春：仅当未指定数据目录环境变量、旧目录存在、目标不存在时迁移
     if (
-        not (os.environ.get("NOVEL_LAB_DATA_DIR") or os.environ.get("XUAN_DATA_DIR"))
+        not _data_dir_override()
         and _old_xuan_dir
         and _old_xuan_dir.is_dir()
         and _old_xuan_dir != target
@@ -185,7 +194,7 @@ def migrate_legacy_state(target: Path | None = None) -> None:
         _migrate_legacy_state(Path(target))
         return
     # 若测试通过 monkeypatch 重定向了 STATE_ROOT 或设置了数据目录环境变量，不自动搬运真实旧目录
-    if os.environ.get("NOVEL_LAB_DATA_DIR") or os.environ.get("XUAN_DATA_DIR"):
+    if _data_dir_override():
         return
     if STATE_ROOT != _USER_DATA_DIR:
         return
@@ -281,7 +290,7 @@ _ENV_PORT = os.environ.get("NOVEL_LAB_GUI_PORT", "").strip()
 # 可选访问令牌（纵深防御）：设置后所有 /api/* 请求须带 X-Auth-Token 头
 # （SSE 的 EventSource 无法自定义头，额外接受 ?auth= 查询参数）。
 # 未设置时维持本机免认证模型。参见 SECURITY.md。
-API_TOKEN = os.environ.get("NOVEL_LAB_TOKEN", "").strip()
+API_TOKEN = (os.environ.get("EXOSCRIBE_TOKEN") or os.environ.get("NOVEL_LAB_TOKEN") or "").strip()
 
 
 # 监听地址（服务端部署用）：默认 127.0.0.1 仅本机可见。

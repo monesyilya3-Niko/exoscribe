@@ -57,32 +57,32 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
 
   // 导航选项
   nav_home: {
-    'zh-CN': '首页',
-    'en-US': 'Home',
+    'zh-CN': '总览',
+    'en-US': 'Overview',
   },
   nav_analysis: {
-    'zh-CN': '分析拆书',
-    'en-US': 'Deconstruction',
+    'zh-CN': '叙事解构',
+    'en-US': 'Narratology',
   },
   nav_writing: {
-    'zh-CN': '辅助写作',
-    'en-US': 'Writing Studio',
+    'zh-CN': '创作中枢',
+    'en-US': 'Authoring Studio',
   },
   nav_quality: {
-    'zh-CN': '质量检验',
-    'en-US': 'Quality Guard',
+    'zh-CN': '文体审计',
+    'en-US': 'Stylometry QA',
   },
   nav_assets: {
-    'zh-CN': '资产库',
-    'en-US': 'Asset Matrix',
+    'zh-CN': '原语资产',
+    'en-US': 'Primitives',
   },
   nav_advanced: {
-    'zh-CN': '高级功能',
-    'en-US': 'Advanced Tools',
+    'zh-CN': '高级工作流',
+    'en-US': 'Workflows',
   },
   nav_system: {
-    'zh-CN': '系统',
-    'en-US': 'System',
+    'zh-CN': 'Agent 与运行时',
+    'en-US': 'Agent & MCP',
   },
   nav_settings: {
     'zh-CN': '设置',
@@ -90,11 +90,11 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
   },
   nav_admin: {
     'zh-CN': '管理后台',
-    'en-US': 'Administration',
+    'en-US': 'Admin',
   },
   nav_help: {
-    'zh-CN': '帮助中心',
-    'en-US': 'Help Center',
+    'zh-CN': '文档与帮助',
+    'en-US': 'Docs & Help',
   },
 
   // 编辑器与底栏诊断
@@ -3436,28 +3436,44 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'en-US': 'Start Writing',
   },
   home_quick_action_analysis_title: {
-    'zh-CN': '分析拆书',
-    'en-US': 'Deconstruct',
+    'zh-CN': '叙事解构',
+    'en-US': 'Narratology',
   },
   home_quick_action_analysis_desc: {
-    'zh-CN': '导入 TXT，全链路拆解',
-    'en-US': 'Import TXT & full-pipeline deconstruction',
+    'zh-CN': '五遍分层拆书与 Schema 校验原语资产（语料只是其一）',
+    'en-US': '5-pass hierarchical deconstruction & schema-validated primitives',
+  },
+  home_quick_action_quality_title: {
+    'zh-CN': '文体审计',
+    'en-US': 'Stylometry QA',
+  },
+  home_quick_action_quality_desc: {
+    'zh-CN': '确定性去 AI 腔 · 设定宪法 · 张力与十二维质检',
+    'en-US': 'Deterministic de-slop, constitution & 12-dimension stylometry',
+  },
+  home_quick_action_agent_title: {
+    'zh-CN': 'Agent 与 MCP 接入',
+    'en-US': 'Agent & MCP Runtime',
+  },
+  home_quick_action_agent_desc: {
+    'zh-CN': 'stdio MCP 服务 · CLI 终端 · Claude / Cursor 一键接入',
+    'en-US': 'Stdio MCP server, terminal workbench & one-click client config',
   },
   home_quick_action_assets_title: {
-    'zh-CN': '资产库',
-    'en-US': 'Asset Matrix',
+    'zh-CN': '原语资产',
+    'en-US': 'Primitives',
   },
   home_quick_action_assets_desc: {
-    'zh-CN': '浏览题材包与笔法卡',
-    'en-US': 'Browse genre packs & craft cards',
+    'zh-CN': '浏览体裁隔离题材包与叙事原语卡',
+    'en-US': 'Browse genre-isolated packs & narrative primitive cards',
   },
   home_quick_action_writing_title: {
-    'zh-CN': '沉浸创作室',
-    'en-US': 'Immersion Studio',
+    'zh-CN': '创作中枢',
+    'en-US': 'Authoring Studio',
   },
   home_quick_action_writing_desc: {
-    'zh-CN': '一屏三栏·副驾伴写',
-    'en-US': '3-Column Workspace · AI Copilot',
+    'zh-CN': '三栏沉浸工作台 · 原语注入 · 出版级导出',
+    'en-US': '3-column authoring studio, asset injection & publishing export',
   },
   home_quick_action_enter: {
     'zh-CN': '进入',
@@ -4249,6 +4265,14 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
     'zh-CN': 'Agent 版本：v{version}',
     'en-US': 'Agent version: v{version}',
   },
+  system_agent_llm_api_key: {
+    'zh-CN': '调用模式：优先外部 API Key',
+    'en-US': 'Mode: External API Key first',
+  },
+  system_agent_llm_direct: {
+    'zh-CN': '调用模式：无 API Key，由 Agent 直接接管',
+    'en-US': 'Mode: Direct Agent takeover (no API Key)',
+  },
   system_agent_shared: {
     'zh-CN': '两版共用数据目录：{dir}（Agent 处理的结果，刷新桌面端即可见）',
     'en-US': 'Both editions share the data directory {dir}; refresh the desktop app to see Agent results.',
@@ -4268,6 +4292,14 @@ export const TRANSLATIONS: Record<string, Record<Locale, string>> = {
   system_agent_copy_mcp: {
     'zh-CN': '复制 MCP 配置',
     'en-US': 'Copy MCP Config',
+  },
+  system_agent_copy_fallback_mcp: {
+    'zh-CN': '复制免安装 MCP 配置',
+    'en-US': 'Copy Zero-Install MCP Config',
+  },
+  system_agent_mcp_auto_serve: {
+    'zh-CN': '自动拉起服务',
+    'en-US': 'Auto-Serve Enabled',
   },
   system_agent_copy: {
     'zh-CN': '复制',

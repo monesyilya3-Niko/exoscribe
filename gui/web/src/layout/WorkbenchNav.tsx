@@ -62,16 +62,16 @@ export interface NavGroupDef {
 
 function getNavItemDefs(t: (k: string, fb?: string) => string): Record<WorkbenchKey, WorkbenchNavItem> {
   return {
-    home: { key: 'home', label: t('nav_home', '首页'), icon: <HomeIcon /> },
-    analysis: { key: 'analysis', label: t('nav_analysis', '分析拆书'), icon: <InsightsIcon /> },
-    writing: { key: 'writing', label: t('nav_writing', '辅助写作'), icon: <EditNoteIcon /> },
-    quality: { key: 'quality', label: t('nav_quality', '质量检验'), icon: <FactCheckIcon /> },
-    assets: { key: 'assets', label: t('nav_assets', '资产库'), icon: <FolderOpenIcon /> },
-    advanced: { key: 'advanced', label: t('nav_advanced', '高级功能'), icon: <AutoAwesomeIcon /> },
-    system: { key: 'system', label: t('nav_system', '系统'), icon: <TuneIcon /> },
+    home: { key: 'home', label: t('nav_home', '总览'), icon: <HomeIcon /> },
+    analysis: { key: 'analysis', label: t('nav_analysis', '叙事解构'), icon: <InsightsIcon /> },
+    writing: { key: 'writing', label: t('nav_writing', '创作中枢'), icon: <EditNoteIcon /> },
+    quality: { key: 'quality', label: t('nav_quality', '文体审计'), icon: <FactCheckIcon /> },
+    assets: { key: 'assets', label: t('nav_assets', '原语资产'), icon: <FolderOpenIcon /> },
+    advanced: { key: 'advanced', label: t('nav_advanced', '高级工作流'), icon: <AutoAwesomeIcon /> },
+    system: { key: 'system', label: t('nav_system', 'Agent 与运行时'), icon: <TuneIcon /> },
     settings: { key: 'settings', label: t('nav_settings', '设置'), icon: <SettingsIcon /> },
     admin: { key: 'admin', label: t('nav_admin', '管理后台'), icon: <AdminPanelSettingsIcon /> },
-    help: { key: 'help', label: t('nav_help', '帮助中心'), icon: <HelpOutlineIcon /> },
+    help: { key: 'help', label: t('nav_help', '文档与帮助'), icon: <HelpOutlineIcon /> },
   }
 }
 

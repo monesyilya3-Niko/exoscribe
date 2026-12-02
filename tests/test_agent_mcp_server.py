@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -22,7 +23,11 @@ for _pkg in ("novel-core", "novel-desktop", "novel-cli"):
 
 import _isolation  # noqa: E402
 
-from novel_cli.domain_commands import MCP_TOOL_NAMES  # noqa: E402
+from novel_cli.domain_commands import (  # noqa: E402
+    MCP_PROMPT_NAMES,
+    MCP_RESOURCE_URIS,
+    MCP_TOOL_NAMES,
+)
 from novel_core import __version__ as CORE_VERSION  # noqa: E402
 from novel_core import config  # noqa: E402
 from novel_desktop import server as desktop_server  # noqa: E402
@@ -100,15 +105,26 @@ class TestAgentMcpServer(unittest.TestCase):
             cls._iso.__exit__(None, None, None)
             _isolation.remove_tree(cls._tmp)
 
-    def _run_mcp(self, stdin_bytes: bytes, data_dir: Path | None = None) -> tuple[int, bytes, str]:
+    def _run_mcp(self, stdin_bytes: bytes, data_dir: Path | None = None,
+                 extra_env: dict[str, str] | None = None,
+                 extra_args: list[str] | None = None,
+                 timeout: int = 30) -> tuple[int, bytes, str]:
         target_dir = data_dir or config.STATE_ROOT
+        env = _cli_env()
+        if extra_env:
+            env.update(extra_env)
+        cmd = [
+            sys.executable, "-m", "novel_cli",
+            "--data-dir", str(target_dir),
+            "mcp", *(extra_args or []),
+        ]
         proc = subprocess.run(
-            [sys.executable, "-m", "novel_cli", "--data-dir", str(target_dir), "mcp"],
+            cmd,
             cwd=str(ROOT),
-            env=_cli_env(),
+            env=env,
             input=stdin_bytes,
             capture_output=True,
-            timeout=30,
+            timeout=timeout,
             check=False,
         )
         return proc.returncode, proc.stdout, proc.stderr.decode("utf-8", "replace")
@@ -209,7 +225,10 @@ class TestAgentMcpServer(unittest.TestCase):
         by_id = {json.loads(line)["id"]: json.loads(line) for line in lines}
 
         init_res = by_id[1]["result"]
+        self.assertEqual(init_res["serverInfo"]["name"], "exoscribe")
         self.assertEqual(init_res["serverInfo"]["version"], CORE_VERSION)
+        for cap_key in ("tools", "resources", "prompts", "logging"):
+            self.assertIn(cap_key, init_res["capabilities"])
         self.assertEqual(by_id[2]["result"], {})
 
         tools = by_id[3]["result"]["tools"]
@@ -270,12 +289,242 @@ class TestAgentMcpServer(unittest.TestCase):
                 + json.dumps({"jsonrpc": "2.0", "id": 11, "method": "ping"}).encode("utf-8")
                 + b"\n"
             )
-            rc, out, err = self._run_mcp(frames, data_dir=empty_dir)
+            rc, out, err = self._run_mcp(
+                frames, data_dir=empty_dir, extra_args=["--no-auto-serve"],
+            )
             self.assertEqual(rc, 0, err)
             resps = [json.loads(line) for line in out.decode("utf-8").splitlines() if line.strip()]
             self.assertEqual(len(resps), 2)
             self.assertTrue(resps[0]["result"]["isError"])
             self.assertEqual(resps[1]["result"], {})
+        finally:
+            _isolation.remove_tree(empty_dir)
+
+    def test_dual_mode_agent_direct_tools_session(self):
+        """MCP 工具完整验证双模式检测、auto 自动接管拆书、提交 Pass 与写作 Prompt/接管生成。"""
+        book_fp = self._tmp / "mcp_dual_book.txt"
+        book_fp.write_text(
+            "\n\n".join(f"第{i}章 雪夜\n\n孤灯照雪，长剑未寒。" * 30 for i in range(1, 7)),
+            encoding="utf-8",
+        )
+        setup_reqs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "novel_models_status", "arguments": {}}},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "novel_import_book", "arguments": {"path": str(book_fp)}}},
+            {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "novel_assets_list", "arguments": {"kind": "voice", "limit": 1}}},
+        ]
+        stdin1 = "\n".join(json.dumps(r, ensure_ascii=False) for r in setup_reqs).encode("utf-8") + b"\n"
+        with mock.patch.dict(os.environ, {"NOVEL_LAB_FORCE_NO_MODEL": "1"}, clear=False):
+            rc, out, err = self._run_mcp(stdin1, extra_env={"NOVEL_LAB_FORCE_NO_MODEL": "1"})
+        self.assertEqual(rc, 0, err)
+        by_id1 = {json.loads(ln)["id"]: json.loads(ln) for ln in out.decode("utf-8").splitlines() if ln.strip()}
+
+        mstat = json.loads(by_id1[2]["result"]["content"][0]["text"])
+        self.assertFalse(mstat["ready"])
+        self.assertEqual(mstat["execution_mode"], "agent_direct")
+
+        bid = json.loads(by_id1[3]["result"]["content"][0]["text"])["book_id"]
+        assets = json.loads(by_id1[4]["result"]["content"][0]["text"])["items"]
+        raw_vid = assets[0].get("id") or assets[0].get("asset_id")
+        voice_ref = str(raw_vid) if str(raw_vid).startswith("voice:") else f"voice:{raw_vid}"
+
+        pass1_payload = {
+            "chapter_analyses": [
+                {
+                    "chapter": str(i),
+                    "title": f"第{i}章 雪夜",
+                    "role": "推进",
+                    "beats": ["埋线与压迫"],
+                    "hook": {"type": "悬念", "strength": "strong", "note": "门外响起叩门声"},
+                    "foreshadow": [f"暗线{i}"],
+                    "summary": "主角于孤灯下布下后手。",
+                }
+                for i in range(1, 5)
+            ],
+            "aggregate": {"climax_cycle": 3},
+        }
+        flow_reqs = [
+            {
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "tools/call",
+                "params": {
+                    "name": "novel_analyze",
+                    "arguments": {"book_id": bid, "genre": "xuanhuan", "include_first_prompt": True},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": {"name": "novel_takeover_get", "arguments": {"book_id": bid}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 12,
+                "method": "tools/call",
+                "params": {
+                    "name": "novel_takeover_submit",
+                    "arguments": {"book_id": bid, "pass_name": "pass1_structure", "content": pass1_payload},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 13,
+                "method": "tools/call",
+                "params": {
+                    "name": "novel_api_request",
+                    "arguments": {"method": "POST", "path": "/api/writing/projects", "body": {"name": "mcp_dual_proj"}},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 14,
+                "method": "tools/call",
+                "params": {
+                    "name": "novel_writing_inject",
+                    "arguments": {"voice": voice_ref, "project": "mcp_dual_proj", "chapter_no": 1, "task_outline": "雪夜破阵"},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 15,
+                "method": "tools/call",
+                "params": {
+                    "name": "novel_writing_generate",
+                    "arguments": {"project": "mcp_dual_proj", "chapter_no": 1, "voice": voice_ref, "task": "雪夜破阵"},
+                },
+            },
+        ]
+        stdin2 = "\n".join(json.dumps(r, ensure_ascii=False) for r in flow_reqs).encode("utf-8") + b"\n"
+        with mock.patch.dict(os.environ, {"NOVEL_LAB_FORCE_NO_MODEL": "1"}, clear=False):
+            rc, out2, err2 = self._run_mcp(stdin2, extra_env={"NOVEL_LAB_FORCE_NO_MODEL": "1"})
+        self.assertEqual(rc, 0, err2)
+        by_id2 = {json.loads(ln)["id"]: json.loads(ln) for ln in out2.decode("utf-8").splitlines() if ln.strip()}
+
+        for rid in (10, 11, 12, 13, 14, 15):
+            self.assertFalse(by_id2[rid]["result"]["isError"], f"id={rid} failed: {by_id2[rid]}")
+
+        ana_res = json.loads(by_id2[10]["result"]["content"][0]["text"])
+        self.assertEqual(ana_res["execution_mode"], "agent_direct")
+        self.assertEqual(ana_res["first_prompt"]["pass_name"], "pass1_structure")
+
+        tget_res = json.loads(by_id2[11]["result"]["content"][0]["text"])
+        self.assertEqual(tget_res["pass_name"], "pass1_structure")
+
+        tsub_res = json.loads(by_id2[12]["result"]["content"][0]["text"])
+        self.assertEqual(tsub_res["next_pass"], "pass2_character")
+
+        inj_res = json.loads(by_id2[14]["result"]["content"][0]["text"])
+        self.assertIn("雪夜破阵", inj_res["prompt"])
+
+        gen_res = json.loads(by_id2[15]["result"]["content"][0]["text"])
+        self.assertEqual(gen_res["execution_mode"], "agent_direct")
+        self.assertFalse(gen_res["used_api_key"])
+        self.assertTrue(gen_res.get("prompt"))
+        self.assertTrue(gen_res.get("next_steps"))
+
+    def test_resources_prompts_and_logging(self):
+        """MCP 完整协议：resources/list|read、prompts/list|get、logging/setLevel 与 notifications/cancelled。"""
+        reqs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+            {"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 999}},
+            {"jsonrpc": "2.0", "id": 2, "method": "logging/setLevel", "params": {"level": "debug"}},
+            {"jsonrpc": "2.0", "id": 3, "method": "logging/setLevel", "params": {"level": "bogus"}},
+            {"jsonrpc": "2.0", "id": 4, "method": "resources/list"},
+            {"jsonrpc": "2.0", "id": 5, "method": "resources/read", "params": {"uri": "novel://status"}},
+            {"jsonrpc": "2.0", "id": 6, "method": "resources/read", "params": {"uri": "novel://models"}},
+            {"jsonrpc": "2.0", "id": 7, "method": "resources/read", "params": {"uri": "novel://books"}},
+            {"jsonrpc": "2.0", "id": 8, "method": "resources/read", "params": {"uri": "novel://projects"}},
+            {"jsonrpc": "2.0", "id": 9, "method": "resources/read", "params": {"uri": "novel://capabilities"}},
+            {"jsonrpc": "2.0", "id": 10, "method": "resources/read", "params": {"uri": "novel://unknown"}},
+            {"jsonrpc": "2.0", "id": 11, "method": "prompts/list"},
+            {
+                "jsonrpc": "2.0",
+                "id": 12,
+                "method": "prompts/get",
+                "params": {"name": "dissect_book", "arguments": {"book_id": "demo-book", "genre": "xuanhuan"}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 13,
+                "method": "prompts/get",
+                "params": {"name": "write_chapter", "arguments": {"project": "p1", "chapter_no": 1}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 14,
+                "method": "prompts/get",
+                "params": {"name": "polish_chapter", "arguments": {"text": "章节样本正文", "platform_id": "qidian"}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 15,
+                "method": "prompts/get",
+                "params": {"name": "dissect_book", "arguments": {}},
+            },
+        ]
+        stdin_bytes = "\n".join(json.dumps(r, ensure_ascii=False) for r in reqs).encode("utf-8") + b"\n"
+        rc, out, err = self._run_mcp(stdin_bytes)
+        self.assertEqual(rc, 0, err)
+        by_id = {json.loads(ln)["id"]: json.loads(ln) for ln in out.decode("utf-8").splitlines() if ln.strip()}
+        self.assertEqual(len(by_id), 15)
+
+        self.assertEqual(by_id[2]["result"], {})
+        self.assertEqual(by_id[3]["error"]["code"], -32602)
+
+        res_list = by_id[4]["result"]["resources"]
+        self.assertEqual([r["uri"] for r in res_list], MCP_RESOURCE_URIS)
+        for rid, expected_uri in zip((5, 6, 7, 8, 9), MCP_RESOURCE_URIS, strict=True):
+            contents = by_id[rid]["result"]["contents"]
+            self.assertEqual(contents[0]["uri"], expected_uri)
+            self.assertIsNotNone(json.loads(contents[0]["text"]))
+        self.assertEqual(by_id[10]["error"]["code"], -32602)
+
+        prompt_list = by_id[11]["result"]["prompts"]
+        self.assertEqual([p["name"] for p in prompt_list], MCP_PROMPT_NAMES)
+        for rid in (12, 13, 14):
+            msgs = by_id[rid]["result"]["messages"]
+            self.assertTrue(msgs[0]["content"]["text"].strip())
+        self.assertEqual(by_id[15]["error"]["code"], -32602)
+
+    def test_mcp_lazy_auto_serve_and_cleanup_on_eof(self):
+        """未预先启服务时 `mcp` 应懒拉起本地服务并在 EOF 时自动关闭清理 service.json。"""
+        empty_dir = Path(tempfile.mkdtemp(prefix="mcp_autostart_"))
+        try:
+            reqs = [
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+                {"jsonrpc": "2.0", "id": 2, "method": "resources/read", "params": {"uri": "novel://capabilities"}},
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "novel_health", "arguments": {}}},
+                {"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "novel://books"}},
+                {
+                    "jsonrpc": "2.0",
+                    "id": 5,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "novel_api_request",
+                        "arguments": {"method": "GET", "path": "/api/system/agent-info"},
+                    },
+                },
+            ]
+            stdin_bytes = "\n".join(json.dumps(r, ensure_ascii=False) for r in reqs).encode("utf-8") + b"\n"
+            rc, out, err = self._run_mcp(stdin_bytes, data_dir=empty_dir, timeout=60)
+            self.assertEqual(rc, 0, err)
+            by_id = {json.loads(ln)["id"]: json.loads(ln) for ln in out.decode("utf-8").splitlines() if ln.strip()}
+            cap_data = json.loads(by_id[2]["result"]["contents"][0]["text"])
+            self.assertFalse(cap_data["server_reachable"])
+            health_res = by_id[3]["result"]
+            self.assertFalse(health_res["isError"], health_res)
+            health_payload = json.loads(health_res["content"][0]["text"])
+            self.assertIn("disk", health_payload)
+            self.assertIn("model", health_payload)
+            books_payload = json.loads(by_id[4]["result"]["contents"][0]["text"])
+            self.assertIn("books", books_payload)
+            info_res = by_id[5]["result"]
+            self.assertFalse(info_res["isError"], info_res)
+            info_payload = json.loads(info_res["content"][0]["text"])
+            self.assertEqual(info_payload.get("managed_by"), "novel-mcp")
+            self.assertFalse((empty_dir / "service.json").exists(), "MCP EOF 后应关闭并清理自启服务")
         finally:
             _isolation.remove_tree(empty_dir)
 

@@ -316,13 +316,15 @@ export default function HomeDashboard() {
                 {t('home_quick_start_title')}
               </Typography>
               <Divider sx={{ mb: 2.5 }} />
+              {/* —— 四大核心板块入口（2×2 四宫格，对齐 Exoscribe 架构） —— */}
               <Grid container spacing={2}>
                 {[
                   { title: t('home_quick_action_analysis_title'), desc: t('home_quick_action_analysis_desc'), key: 'analysis' as WorkbenchKey, accent: ink.cinnabar },
-                  { title: t('home_quick_action_assets_title'), desc: t('home_quick_action_assets_desc'), key: 'assets' as WorkbenchKey, accent: ink.teal },
+                  { title: t('home_quick_action_quality_title', '文体审计'), desc: t('home_quick_action_quality_desc', '确定性去 AI 腔 · 设定宪法 · 张力与十二维质检'), key: 'quality' as WorkbenchKey, accent: ink.teal },
+                  { title: t('home_quick_action_agent_title', 'Agent 与 MCP 接入'), desc: t('home_quick_action_agent_desc', 'stdio MCP 服务 · CLI 终端 · Claude / Cursor 一键接入'), key: 'system' as WorkbenchKey, accent: '#3A7CA5' },
                   { title: t('home_quick_action_writing_title'), desc: t('home_quick_action_writing_desc'), key: 'writing' as WorkbenchKey, accent: ink.gold },
                 ].map((a) => (
-                  <Grid item xs={12} sm={4} key={a.key}>
+                  <Grid item xs={12} sm={6} key={a.key}>
                     <Card
                       variant="outlined"
                       onClick={() => setWorkbench(a.key)}

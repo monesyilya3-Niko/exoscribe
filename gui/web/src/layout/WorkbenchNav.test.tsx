@@ -128,10 +128,10 @@ describe('WorkbenchNav 左侧导航栏组件', () => {
     const { rerender } = render(<WorkbenchNav active="writing" onChange={onChange} />)
 
     // writing 项目应带有 Mui-selected 类
-    const writingBtn = screen.getByText('辅助写作').closest('.MuiListItemButton-root')
+    const writingBtn = screen.getByText('创作中枢').closest('.MuiListItemButton-root')
     expect(writingBtn).toHaveClass('Mui-selected')
 
-    const qualityBtn = screen.getByText('质量检验').closest('.MuiListItemButton-root')
+    const qualityBtn = screen.getByText('文体审计').closest('.MuiListItemButton-root')
     expect(qualityBtn).not.toHaveClass('Mui-selected')
 
     // 点击切换至 quality
@@ -142,8 +142,8 @@ describe('WorkbenchNav 左侧导航栏组件', () => {
 
     // 重新渲染为 quality active
     rerender(<WorkbenchNav active="quality" onChange={onChange} />)
-    expect(screen.getByText('质量检验').closest('.MuiListItemButton-root')).toHaveClass('Mui-selected')
-    expect(screen.getByText('辅助写作').closest('.MuiListItemButton-root')).not.toHaveClass('Mui-selected')
+    expect(screen.getByText('文体审计').closest('.MuiListItemButton-root')).toHaveClass('Mui-selected')
+    expect(screen.getByText('创作中枢').closest('.MuiListItemButton-root')).not.toHaveClass('Mui-selected')
   })
 
   it('data-testid 点击链路：通过 nav-* e2e 选择器切换工作台', () => {
@@ -170,14 +170,15 @@ describe('WorkbenchNav 左侧导航栏组件', () => {
     expect(screen.getByText('Help')).toBeInTheDocument()
 
     // 工作台项
-    expect(screen.getByText('Home')).toBeInTheDocument()
-    expect(screen.getByText('Deconstruction')).toBeInTheDocument()
-    expect(screen.getByText('Writing Studio')).toBeInTheDocument()
-    expect(screen.getByText('Quality Guard')).toBeInTheDocument()
-    expect(screen.getByText('Asset Matrix')).toBeInTheDocument()
-    expect(screen.getByText('Advanced Tools')).toBeInTheDocument()
-    expect(screen.getByText('System')).toBeInTheDocument()
+    expect(screen.getByText('Overview')).toBeInTheDocument()
+    expect(screen.getByText('Narratology')).toBeInTheDocument()
+    expect(screen.getByText('Authoring Studio')).toBeInTheDocument()
+    expect(screen.getByText('Stylometry QA')).toBeInTheDocument()
+    expect(screen.getByText('Primitives')).toBeInTheDocument()
+    expect(screen.getByText('Workflows')).toBeInTheDocument()
+    expect(screen.getByText('Agent & MCP')).toBeInTheDocument()
     expect(screen.getByText('Settings')).toBeInTheDocument()
-    expect(screen.getByText('Help Center')).toBeInTheDocument()
+    expect(screen.getByText('Admin')).toBeInTheDocument()
+    expect(screen.getByText('Docs & Help')).toBeInTheDocument()
   })
 })

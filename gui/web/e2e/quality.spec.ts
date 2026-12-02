@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: '质量检验', exact: false }).first().click()
+  await page.getByTestId('nav-quality').click()
 })
 
 test('质检台四个子页签全部渲染', async ({ page }) => {

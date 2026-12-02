@@ -1009,6 +1009,8 @@ def _h_system_agent_info(_params: dict[str, Any], _body: dict[str, Any]) -> dict
     else:
         auth_mode = "none"
     data_dir = str(config.STATE_ROOT)
+    model_ready = bool(engine_adapter.any_model_ready())
+    llm_mode = "api_key" if model_ready else "agent_direct"
 
     commands = [
         {
@@ -1016,6 +1018,12 @@ def _h_system_agent_info(_params: dict[str, Any], _body: dict[str, Any]) -> dict
             "label": "探活",
             "command": "novel health",
             "desc": "确认 Agent 能连上当前服务",
+        },
+        {
+            "id": "models",
+            "label": "模型与执行模式",
+            "command": "novel models list",
+            "desc": "查看 API Key 状态（有 Key 走外部模型，无 Key 自动由 Agent 直接接管）",
         },
         {
             "id": "books",
@@ -1036,10 +1044,22 @@ def _h_system_agent_info(_params: dict[str, Any], _body: dict[str, Any]) -> dict
             "desc": "查看所有工具、文本检查与导出命令",
         },
         {
+            "id": "shell",
+            "label": "终端工作台",
+            "command": "novel shell",
+            "desc": "进入交互式终端工作台（自动发现或拉起后台服务）",
+        },
+        {
             "id": "mcp",
             "label": "MCP 服务",
             "command": "novel mcp",
-            "desc": "以标准 MCP stdio 协议接入 AI 客户端",
+            "desc": "以标准 MCP stdio 协议接入 AI 客户端（支持自动拉起服务）",
+        },
+        {
+            "id": "mcp-config",
+            "label": "MCP 配置生成",
+            "command": "novel mcp-config --human",
+            "desc": "一键生成 Claude / Cursor / Codex / Antigravity MCP 接入配置",
         },
         {
             "id": "api",
@@ -1050,6 +1070,8 @@ def _h_system_agent_info(_params: dict[str, Any], _body: dict[str, Any]) -> dict
     ]
     mcp_snippet = {
         "transport": "stdio",
+        "auto_serve": True,
+        "capabilities": ["tools", "resources", "prompts"],
         "command": "novel",
         "args": ["mcp"],
         "dev_command": {
@@ -1061,6 +1083,19 @@ def _h_system_agent_info(_params: dict[str, Any], _body: dict[str, Any]) -> dict
                 "novel-lab": {
                     "command": "novel",
                     "args": ["mcp"],
+                }
+            }
+        },
+        "fallback_config_json": {
+            "mcpServers": {
+                "exoscribe": {
+                    "command": "python",
+                    "args": ["-m", "novel_cli", "mcp"],
+                    "env": {
+                        "PYTHONPATH": str(config.ROOT_DIR / "packages" / "novel-cli" / "src"),
+                        "NOVEL_LAB_HOME": str(config.ROOT_DIR),
+                        "PYTHONIOENCODING": "utf-8",
+                    },
                 }
             }
         },
@@ -1081,8 +1116,11 @@ def _h_system_agent_info(_params: dict[str, Any], _body: dict[str, Any]) -> dict
         "data_dir": data_dir,
         "data_dir_shared": True,
         "agent_version": core_version,
+        "model_ready": model_ready,
+        "llm_mode": llm_mode,
         "cli": {
             "command": "novel",
+            "aliases": ["novel", "exoscribe"],
             "install_cmd": "pip install -e packages/novel-cli",
             "dev_hint": "set PYTHONPATH=packages\\novel-cli\\src",
         },

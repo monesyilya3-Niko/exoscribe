@@ -76,16 +76,16 @@ function emitAnalysisTab(tab: string) {
 // ---------------------------------------------------------------------------
 
 const WORKBENCH_META: WorkbenchMetaItem[] = [
-  { key: 'home', labelToken: 'cmd_nav_home', defaultLabel: '首页', icon: <HomeIcon fontSize="small" />, keywords: 'home 首页 概览 dashboard' },
-  { key: 'analysis', labelToken: 'cmd_nav_analysis', defaultLabel: '分析拆书', icon: <InsightsIcon fontSize="small" />, keywords: 'analysis 分析 拆书 book deconstruction' },
-  { key: 'writing', labelToken: 'cmd_nav_writing', defaultLabel: '辅助写作 (沉浸创作室与工坊)', icon: <EditNoteIcon fontSize="small" />, keywords: 'writing 写作 创作室 studio 工坊 craft pipeline' },
-  { key: 'quality', labelToken: 'cmd_nav_quality', defaultLabel: '质量检验', icon: <FactCheckIcon fontSize="small" />, keywords: 'quality 质量 检验 qc check guard' },
-  { key: 'assets', labelToken: 'cmd_nav_assets', defaultLabel: '资产库', icon: <FolderOpenIcon fontSize="small" />, keywords: 'assets 资产 库 matrix library' },
-  { key: 'advanced', labelToken: 'cmd_nav_advanced', defaultLabel: '高级功能', icon: <AutoAwesomeIcon fontSize="small" />, keywords: 'advanced 高级 蒸馏 distill batch' },
-  { key: 'system', labelToken: 'cmd_nav_system', defaultLabel: '系统', icon: <TuneIcon fontSize="small" />, keywords: 'system 系统 status compliance' },
+  { key: 'home', labelToken: 'cmd_nav_home', defaultLabel: '首页', icon: <HomeIcon fontSize="small" />, keywords: 'home 首页 总览 overview dashboard' },
+  { key: 'analysis', labelToken: 'cmd_nav_analysis', defaultLabel: '分析拆书', icon: <InsightsIcon fontSize="small" />, keywords: 'analysis 分析 拆书 叙事解构 book deconstruction narratology' },
+  { key: 'writing', labelToken: 'cmd_nav_writing', defaultLabel: '辅助写作 (沉浸创作室与工坊)', icon: <EditNoteIcon fontSize="small" />, keywords: 'writing 写作 创作中枢 创作室 studio authoring 工坊 craft pipeline' },
+  { key: 'quality', labelToken: 'cmd_nav_quality', defaultLabel: '质量检验', icon: <FactCheckIcon fontSize="small" />, keywords: 'quality 质量 检验 文体审计 stylometry qa qc check guard' },
+  { key: 'assets', labelToken: 'cmd_nav_assets', defaultLabel: '资产库', icon: <FolderOpenIcon fontSize="small" />, keywords: 'assets 资产 原语资产 primitives 库 matrix library' },
+  { key: 'advanced', labelToken: 'cmd_nav_advanced', defaultLabel: '高级功能', icon: <AutoAwesomeIcon fontSize="small" />, keywords: 'advanced 高级 高级工作流 workflows 蒸馏 distill batch' },
+  { key: 'system', labelToken: 'cmd_nav_system', defaultLabel: '系统', icon: <TuneIcon fontSize="small" />, keywords: 'system 系统 agent mcp 运行时 runtime status compliance' },
   { key: 'settings', labelToken: 'cmd_nav_settings', defaultLabel: '设置', icon: <SettingsIcon fontSize="small" />, keywords: 'settings 设置 config preferences' },
   { key: 'admin', labelToken: 'cmd_nav_admin', defaultLabel: '管理后台', icon: <AdminPanelSettingsIcon fontSize="small" />, keywords: 'admin 管理 后台 administration' },
-  { key: 'help', labelToken: 'cmd_nav_help', defaultLabel: '帮助中心', icon: <HelpOutlineIcon fontSize="small" />, keywords: 'help 帮助 指南 教程 faq glossary docs' },
+  { key: 'help', labelToken: 'cmd_nav_help', defaultLabel: '帮助中心', icon: <HelpOutlineIcon fontSize="small" />, keywords: 'help 帮助 文档 docs 指南 教程 faq glossary' },
 ]
 
 /** 简单模糊匹配：query 的字符按序出现在 target 中 */

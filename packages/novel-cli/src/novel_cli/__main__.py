@@ -14,6 +14,19 @@ from . import __version__
 from .commands import CommandError, dispatch, resolve_root
 from .mcp_server import run_stdio
 from .output import EXIT_USAGE, Reporter, render_table
+from .shell import run_shell
+
+_PILLAR_EPILOG = """四大专业板块（支持 `exoscribe` 与 `novel` 双命令，完全等价）：
+  1. Computational Narratology & Primitives（叙事解构与原语）:
+       import, books, book, analyze, takeover, results, reports, assets, asset, essence
+  2. Deterministic Stylometric QA（确定性文体学审计）:
+       check, deslop, poison, constitution, tension, words
+  3. Agent Runtime & MCP（Agent 协议与运行时）:
+       mcp, mcp-config, shell, capabilities, models, serve, stop, health, status, overview, doctor, api
+  4. Authoring & Publishing（创作协同与出版导出）:
+       project, platform
+
+退出码：0 成功 / 1 运行时失败 / 2 用法错误 / 3 服务不可达"""
 
 
 def _add_common(parser: argparse.ArgumentParser, *, is_root: bool = False,
@@ -38,14 +51,17 @@ def _add_common(parser: argparse.ArgumentParser, *, is_root: bool = False,
     parser.add_argument("--base-url", default=default_val,
                         help="直接指定服务地址（跳过 service.json 发现）" if is_root else argparse.SUPPRESS)
     parser.add_argument("--data-dir", default=default_val,
-                        help="数据目录（默认取平台数据目录）" if is_root else argparse.SUPPRESS)
+                        help="数据目录（默认依次取 EXOSCRIBE_DATA_DIR / NOVEL_LAB_DATA_DIR / 平台目录）" if is_root else argparse.SUPPRESS)
     parser.add_argument("--token", default=default_val,
-                        help="访问令牌（默认取 NOVEL_LAB_TOKEN）" if is_root else argparse.SUPPRESS)
+                        help="访问令牌（默认依次取 EXOSCRIBE_TOKEN / NOVEL_LAB_TOKEN / service.json）" if is_root else argparse.SUPPRESS)
     parser.add_argument("--timeout", type=float, default=60.0 if is_root else argparse.SUPPRESS,
                         help="请求超时秒数" if is_root else argparse.SUPPRESS)
     parser.add_argument("--quiet", action="store_true",
                         default=False if is_root else argparse.SUPPRESS,
                         help="成功时不输出，仅用退出码表达" if is_root else argparse.SUPPRESS)
+    parser.add_argument("--auto-serve", dest="auto_serve", action="store_true",
+                        default=False if is_root else argparse.SUPPRESS,
+                        help="服务未启动时自动在后台拉起后端（亦可设 EXOSCRIBE_AUTO_SERVE=1）" if is_root else argparse.SUPPRESS)
 
 
 def _add_text_inputs(parser: argparse.ArgumentParser) -> None:
@@ -56,11 +72,12 @@ def _add_text_inputs(parser: argparse.ArgumentParser) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="novel",
-        description="暮冬念春 · Agent 终端与 MCP 接口（JSON 优先）",
-        epilog="退出码：0 成功 / 1 运行时失败 / 2 用法错误 / 3 服务不可达",
+        prog="exoscribe",
+        description="Exoscribe（暮冬念春）· 计算叙事学、Agent 终端与 MCP 运行时（`novel` 与 `exoscribe` 完全等价）",
+        epilog=_PILLAR_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--version", action="version", version=f"novel-cli {__version__}")
+    parser.add_argument("--version", action="version", version=f"exoscribe / novel-cli {__version__}")
     parser.set_defaults(fmt="json")
     _add_common(parser, is_root=True, allow_text_fmt=True)
 
@@ -102,9 +119,61 @@ def build_parser() -> argparse.ArgumentParser:
     p_stop = add("stop", "停止由本 CLI 启动的服务")
     p_stop.add_argument("--force", action="store_true", help="允许停止桌面版启动的服务")
 
-    # 能力自发现与 MCP
-    add("capabilities", "输出全部 CLI 命令与 MCP 工具清单")
-    add("mcp", "启动零依赖 MCP stdio 服务器（供 Agent 原生连接）")
+    # 能力自发现、模型就绪状态、MCP 与终端工作台
+    add("capabilities", "输出按四大板块分组的全部 CLI 命令与 MCP 能力清单")
+    p_mcp = add("mcp", "启动零依赖 MCP stdio 服务器（支持 tools / resources / prompts）")
+    p_mcp.add_argument("--no-auto-serve", dest="no_auto_serve", action="store_true",
+                       help="禁止 MCP 自动拉起后端服务（服务未运行则工具报错）")
+    p_mcp.add_argument("--keep-alive", dest="keep_alive", action="store_true",
+                       help="MCP 会话结束时不关闭本进程自动拉起的后端服务")
+
+    p_mcfg = add("mcp-config", "生成并可选写入 Claude/Cursor/Codex/Antigravity 等客户端 MCP 接入配置")
+    p_mcfg.add_argument("--client",
+                        choices=["generic", "claude", "cursor", "antigravity",
+                                 "windsurf", "codex", "claude-cli"],
+                        default="generic", help="目标客户端配置格式（默认 generic）")
+    p_mcfg.add_argument("--name", default="exoscribe", help="MCP server 名称（默认 exoscribe）")
+    p_mcfg.add_argument("--no-auto-serve", dest="no_auto_serve", action="store_true",
+                        help="在生成的配置中附加 --no-auto-serve")
+    p_mcfg.add_argument("--keep-alive", dest="keep_alive", action="store_true",
+                        help="在生成的配置中附加 --keep-alive")
+    p_mcfg.add_argument("--prefer-python", dest="prefer_python", action="store_true",
+                        help="强制使用 python -m novel_cli 启动（免安装路径）")
+    p_mcfg.add_argument("--write", default=None, metavar="PATH",
+                        help="原子合并写入指定客户端 JSON 配置文件（如 ~/.cursor/mcp.json）")
+
+    p_sh = add("shell", "启动交互式终端工作台（自动拉起/发现服务，支持人类可读交互）")
+    p_sh.add_argument("--no-auto-serve", dest="no_auto_serve", action="store_true",
+                      help="不在启动终端工作台时自动拉起后端服务")
+    p_sh.add_argument("--keep-alive", dest="keep_alive", action="store_true",
+                      help="退出终端工作台时保留自启后端服务继续在后台运行")
+
+    p_models = add("models", "查看预设/状态、增删模型、设置 API Key 与连通性测试")
+    models_sub = p_models.add_subparsers(dest="models_action", metavar="<action>")
+    add_leaf(models_sub, "list", "列出已配置模型与 API Key 就绪状态")
+    add_leaf(models_sub, "presets", "列出所有内置模型预设模板")
+    p_madd = add_leaf(models_sub, "add", "新增或套用预设配置外部 LLM 模型")
+    p_madd.add_argument("model_id", help="模型 ID（自定义标识）")
+    p_madd.add_argument("--preset", default=None, help="内置预设 ID（见 models presets）")
+    p_madd.add_argument("--protocol", default=None, help="协议类型（openai / anthropic 等）")
+    p_madd.add_argument("--endpoint", "--api-base", dest="endpoint", default=None,
+                        help="上游 LLM API Base URL（区分于连接本地服务的 --base-url）")
+    p_madd.add_argument("--model-name", dest="model_name", default=None, help="上游模型名")
+    p_madd.add_argument("--label", default=None, help="显示名称")
+    p_madd.add_argument("--api-key-env", dest="api_key_env", default=None, help="读取密钥的环境变量名")
+    p_madd.add_argument("--context-window", dest="context_window", type=int, default=None, help="上下文窗口大小")
+    p_madd.add_argument("--roles", default=None, help="逗号分隔适用角色")
+    p_madd.add_argument("--json-mode", dest="json_mode", action="store_true", help="启用 JSON 模式")
+    p_madd.add_argument("--key", dest="api_key", default=None, help="可选直接传入 API Key")
+    p_madd.add_argument("--stdin", action="store_true", help="从标准输入读取 API Key")
+    p_mdel = add_leaf(models_sub, "delete", "删除指定模型配置")
+    p_mdel.add_argument("model_id", help="模型 ID")
+    p_mkey = add_leaf(models_sub, "set-key", "为指定模型设置 API Key")
+    p_mkey.add_argument("model_id", help="模型 ID")
+    p_mkey.add_argument("--key", dest="api_key", default=None, help="直接传入 API Key")
+    p_mkey.add_argument("--stdin", action="store_true", help="从标准输入读取 API Key")
+    p_mtest = add_leaf(models_sub, "test", "测试指定模型连通性")
+    p_mtest.add_argument("model_id", help="模型 ID")
 
     # 拆书主链路
     p_import = add("import", "导入小说文本进入拆书流水线")
@@ -114,15 +183,34 @@ def build_parser() -> argparse.ArgumentParser:
     p_book = add("book", "查询已导入书籍详情与章节索引")
     p_book.add_argument("book_id", help="书籍 ID")
 
-    p_analyze = add("analyze", "发起离线量化拆解或 LLM 拆书")
+    p_analyze = add("analyze", "智能拆书（默认 auto：有 API Key 用外部模型，无 Key 自动切换 Agent 直接接管）")
     p_analyze.add_argument("book_id", help="书籍 ID")
-    p_analyze.add_argument("--mode", choices=["offline", "start", "full"], default="offline",
-                           help="分析模式：offline（默认，不耗 token）/ start / full")
+    p_analyze.add_argument("--mode", choices=["auto", "offline", "start", "full"], default="auto",
+                           help="分析模式：auto（默认，有 Key 用外部 LLM 否则转 Agent 接管）/ offline / start / full")
     p_analyze.add_argument("--genre", default="unknown", help="题材 slug")
     p_analyze.add_argument("--model", default=None, help="模型 ID")
     p_analyze.add_argument("--batch-size", type=int, default=None, help="批次字符上限")
     p_analyze.add_argument("--wait", action="store_true", help="等待异步分析任务完成")
     p_analyze.add_argument("--poll-interval", type=float, default=1.0, help="轮询间隔秒数")
+    p_analyze.add_argument("--include-prompt", action="store_true",
+                           help="转为 Agent 直接接管时一并附带首个待处理 Pass 的完整 Prompt 包")
+
+    p_takeover = add("takeover", "无 API Key 时的 Agent 直接拆书接管闭环")
+    takeover_sub = p_takeover.add_subparsers(dest="takeover_action", metavar="<action>")
+    p_ts = add_leaf(takeover_sub, "status", "查看五遍扫描进度与待处理 Pass")
+    p_ts.add_argument("book_id", help="书籍 ID")
+    p_tg = add_leaf(takeover_sub, "get", "拉取指定 Pass（或自动定位下一待处理 Pass）的完整 Prompt 包")
+    p_tg.add_argument("book_id", help="书籍 ID")
+    p_tg.add_argument("pass_name", nargs="?", default=None,
+                      help="Pass 名（pass1_structure..pass5_craft；省略时自动取下一待处理 Pass）")
+    p_tsub = add_leaf(takeover_sub, "submit", "提交 Agent 直接推理产出的 Pass JSON 结果",
+                      allow_text_fmt=False)
+    p_tsub.add_argument("book_id", help="书籍 ID")
+    p_tsub.add_argument("pass_name", help="Pass 名（pass1_structure..pass5_craft）")
+    _add_text_inputs(p_tsub)
+    p_tfin = add_leaf(takeover_sub, "finish", "基于已提交的五遍分析纯离线组装整书资产卡与万字双报告")
+    p_tfin.add_argument("book_id", help="书籍 ID")
+    p_tfin.add_argument("--genre", default=None, help="题材 slug")
 
     p_results = add("results", "获取书籍拆书组装结果与评分")
     p_results.add_argument("book_id", help="书籍 ID")
@@ -232,6 +320,34 @@ def build_parser() -> argparse.ArgumentParser:
     p_pdc = add_leaf(proj_sub, "delete-chapter", "删除单章")
     p_pdc.add_argument("project", help="项目名")
     p_pdc.add_argument("chapter_no", type=int, help="章节序号")
+    p_pinj = add_leaf(proj_sub, "inject", "基于资产卡与项目上下文组装完整写作 System Prompt")
+    p_pinj.add_argument("--voice", default=None, help="声线卡引用（如 voice:书名）")
+    p_pinj.add_argument("--structure", default=None, help="结构卡引用")
+    p_pinj.add_argument("--commercial", default=None, help="商业卡引用")
+    p_pinj.add_argument("--genre-pack", dest="genre_pack", default=None, help="题材包引用")
+    p_pinj.add_argument("--craft", default=None, help="笔法卡引用")
+    p_pinj.add_argument("--distilled", default=None, help="蒸馏卡引用")
+    p_pinj.add_argument("--prose-card", dest="prose_card", default=None, help="文风卡引用")
+    p_pinj.add_argument("--project", default=None, help="关联写作项目名（自动注入上下文）")
+    p_pinj.add_argument("--chapter-no", dest="chapter_no", type=int, default=None, help="目标章节号")
+    p_pinj.add_argument("--task-outline", dest="task_outline", default=None, help="本章写作细纲/任务说明")
+    p_pinj.add_argument("--save", action="store_true", help="将组装的 Prompt 保存到 prompts/ 目录")
+
+    p_pgen = add_leaf(proj_sub, "generate", "双模式智能写章（有 API Key 走自动改写，无 Key 转交 Agent 直接撰稿）")
+    p_pgen.add_argument("project", help="项目名")
+    p_pgen.add_argument("chapter_no", type=int, help="章节序号")
+    p_pgen.add_argument("--voice", required=True, help="声线卡引用（用于风格约束与打分）")
+    p_pgen.add_argument("--task", required=True, help="本章剧情与写作任务说明")
+    p_pgen.add_argument("--genre-pack", dest="genre_pack", default=None, help="可选题材包引用")
+    p_pgen.add_argument("--novel-name", dest="novel_name", default=None, help="可选小说展示名")
+    p_pgen.add_argument("--prompt", default=None, help="可选自定义 system prompt")
+    p_pgen.add_argument("--words", type=int, default=None, help="目标字数")
+    p_pgen.add_argument("--target-score", dest="target_score", type=int, default=None, help="目标一致性分")
+    p_pgen.add_argument("--quality-target", dest="quality_target", type=int, default=None, help="目标质量分")
+    p_pgen.add_argument("--mode", choices=["auto", "api", "agent"], default="auto",
+                        help="执行模式：auto（默认，有 Key 用 API 否则转 Agent）/ api / agent")
+    p_pgen.add_argument("--wait", action="store_true", help="走外部 API 时等待任务完成")
+    p_pgen.add_argument("--poll-interval", type=float, default=1.0, help="轮询间隔秒数")
     p_pexp = add_leaf(proj_sub, "export", "多格式导出全书（txt/md/docx/epub/shunn）")
     p_pexp.add_argument("project", help="项目名")
     p_pexp.add_argument("--format", default="txt",
@@ -262,7 +378,8 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_USAGE
 
     for name, default in (("fmt", "json"), ("base_url", None), ("data_dir", None),
-                          ("token", None), ("timeout", 60.0), ("quiet", False)):
+                          ("token", None), ("timeout", 60.0), ("quiet", False),
+                          ("auto_serve", False)):
         setattr(args, name, _collect(args, name, default))
 
     if args.command == "mcp":
@@ -271,6 +388,16 @@ def main(argv: list[str] | None = None) -> int:
             return run_stdio(args, root)
         except CommandError as exc:
             print(f"MCP 启动失败：{exc.message}", file=sys.stderr)
+            return exc.exit_code
+        except KeyboardInterrupt:
+            return 0
+
+    if args.command == "shell":
+        try:
+            root = resolve_root(args)
+            return run_shell(args, root)
+        except CommandError as exc:
+            print(f"终端工作台启动失败：{exc.message}", file=sys.stderr)
             return exc.exit_code
         except KeyboardInterrupt:
             return 0
@@ -291,7 +418,27 @@ def main(argv: list[str] | None = None) -> int:
                              columns=["book_id", "title", "status"])
     elif args.command == "capabilities" and isinstance(data, dict):
         table = render_table(data.get("commands") or [],
-                             columns=["name", "summary"])
+                             columns=["pillar", "name", "summary"])
+    elif args.command == "mcp-config" and isinstance(data, dict):
+        rendered = str(data.get("rendered") or "")
+        if data.get("written_to"):
+            rendered = f"{rendered}\n\n# 已写入: {data['written_to']}"
+        table = rendered
+    elif (args.command == "models"
+          and (getattr(args, "models_action", None) or "list") == "list"
+          and isinstance(data, dict)):
+        table = render_table(data.get("models") or [],
+                             columns=["id", "model_name", "protocol", "has_key", "ready"])
+    elif (args.command == "models"
+          and getattr(args, "models_action", None) == "presets"
+          and isinstance(data, dict)):
+        table = render_table(data.get("presets") or [],
+                             columns=["id", "label", "protocol", "model_name", "api_key_env"])
+    elif (args.command == "takeover"
+          and getattr(args, "takeover_action", None) == "status"
+          and isinstance(data, dict)):
+        table = render_table(data.get("passes") or [],
+                             columns=["pass_name", "label", "saved", "size_bytes"])
     elif (args.command == "project"
           and getattr(args, "project_action", None) == "list"
           and isinstance(data, list)):

@@ -472,17 +472,25 @@ def list_models() -> list[dict[str, Any]]:
     llm = _get_llm_client()
     cfg = llm.load_models()
     models = cfg.get("models", {})
+    is_keyless_local = getattr(llm, "_is_keyless_local_model", None)
     result = []
     for mid, m in models.items():
         env_name = m.get("api_key_env", "")
         has_env = bool(env_name and __import__("os").environ.get(env_name))
         has_secret = bool(llm.load_secrets().get(mid))
+        has_key = has_env or has_secret
+        is_ready = bool(
+            has_key
+            or m.get("protocol") == "ollama"
+            or (callable(is_keyless_local) and is_keyless_local(m))
+        )
         result.append({
             "id": mid,
             "model_name": m.get("model_name", ""),
             "protocol": m.get("protocol", "openai"),
             "base_url": m.get("base_url", ""),
-            "has_key": has_env or has_secret,
+            "has_key": has_key,
+            "ready": is_ready,
         })
     return result
 

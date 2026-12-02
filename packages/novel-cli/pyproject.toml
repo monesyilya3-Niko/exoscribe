@@ -12,6 +12,7 @@ dependencies = []
 
 [project.scripts]
 novel = "novel_cli.__main__:main"
+exoscribe = "novel_cli.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

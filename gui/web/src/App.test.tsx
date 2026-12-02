@@ -204,8 +204,8 @@ describe('App 顶层应用框架与导航集成测试', () => {
     const menuBtn = await screen.findByLabelText('打开导航')
     fireEvent.click(menuBtn)
 
-    // 抽屉内包含导航项，点击“分析拆书”
-    const analysisNav = screen.getAllByText('分析拆书')[0]
+    // 抽屉内包含导航项，点击“叙事解构”
+    const analysisNav = screen.getAllByText('叙事解构')[0]
     fireEvent.click(analysisNav)
 
     expect(await screen.findByTestId('workbench-analysis')).toBeDefined()

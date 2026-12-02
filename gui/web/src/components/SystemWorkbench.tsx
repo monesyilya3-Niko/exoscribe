@@ -262,6 +262,19 @@ function SystemStatusPanel() {
                 : t('system_agent_service_missing', '未写入 service.json')}
             />
           )}
+          {agentInfo && Boolean(agentInfo.llmMode ?? agentInfo.llm_mode) && (() => {
+            const llmMode = String(agentInfo.llmMode ?? agentInfo.llm_mode ?? '')
+            return (
+              <Chip
+                size="small"
+                color={llmMode === 'api_key' ? 'primary' : 'info'}
+                variant="outlined"
+                label={llmMode === 'api_key'
+                  ? t('system_agent_llm_api_key', '调用模式：优先外部 API Key')
+                  : t('system_agent_llm_direct', '调用模式：无 API Key，由 Agent 直接接管')}
+              />
+            )
+          })()}
         </Box>
         {agentInfo ? (() => {
           const authMode = String(agentInfo.authMode ?? agentInfo.auth_mode ?? '')
@@ -273,7 +286,10 @@ function SystemStatusPanel() {
               : t('system_agent_token_off', '未启用（仅本机可访问）')
           const mcp = (agentInfo.mcp ?? null) as Record<string, unknown> | null
           const mcpConfig = mcp ? (mcp.configJson ?? mcp.config_json) : null
+          const mcpFallbackConfig = mcp ? (mcp.fallbackConfigJson ?? mcp.fallback_config_json) : null
+          const mcpAutoServe = Boolean(mcp && (mcp.autoServe ?? mcp.auto_serve))
           const mcpJson = mcpConfig ? JSON.stringify(mcpConfig, null, 2) : ''
+          const mcpFallbackJson = mcpFallbackConfig ? JSON.stringify(mcpFallbackConfig, null, 2) : ''
           return (
             <>
               <Typography variant="body2">
@@ -310,12 +326,29 @@ function SystemStatusPanel() {
               {mcpJson && (
                 <Box sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
                   <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-                    <Typography variant="caption" sx={{ fontWeight: 600 }}>
-                      {t('system_agent_mcp_title', 'MCP 客户端接入配置（Claude / Cursor / Codex 等）')}
-                    </Typography>
-                    <Button size="small" onClick={() => handleCopy(mcpJson)}>
-                      {t('system_agent_copy_mcp', '复制 MCP 配置')}
-                    </Button>
+                    <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                      <Typography variant="caption" sx={{ fontWeight: 600 }}>
+                        {t('system_agent_mcp_title', 'MCP 客户端接入配置（Claude / Cursor / Codex 等）')}
+                      </Typography>
+                      {mcpAutoServe && (
+                        <Chip
+                          size="small"
+                          color="success"
+                          variant="outlined"
+                          label={t('system_agent_mcp_auto_serve', '自动拉起服务')}
+                        />
+                      )}
+                    </Box>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <Button size="small" onClick={() => handleCopy(mcpJson)}>
+                        {t('system_agent_copy_mcp', '复制 MCP 配置')}
+                      </Button>
+                      {mcpFallbackJson && (
+                        <Button size="small" variant="outlined" onClick={() => handleCopy(mcpFallbackJson)}>
+                          {t('system_agent_copy_fallback_mcp', '复制免安装 MCP 配置')}
+                        </Button>
+                      )}
+                    </Box>
                   </Box>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
                     {t('system_agent_mcp_desc', '将下方 JSON 放入客户端 mcpServers 配置，即可直接调用拆书、质检、扩写与导出工具：')}

@@ -138,6 +138,7 @@ def system_status() -> dict[str, Any]:
 
     # 模型状态
     model_configured = engine_adapter.any_model_configured()
+    model_ready = engine_adapter.any_model_ready()
     models = engine_adapter.list_models() if model_configured else []
 
     # 书目
@@ -179,7 +180,17 @@ def system_status() -> dict[str, Any]:
         },
         "model": {
             "configured": model_configured,
-            "models": [{"id": m.get("id", ""), "name": m.get("model_name", "")} for m in models] if models else [],
+            "ready": model_ready,
+            "execution_mode": "api_key" if model_ready else "agent_direct",
+            "models": [
+                {
+                    "id": m.get("id", ""),
+                    "name": m.get("model_name", ""),
+                    "has_key": bool(m.get("has_key")),
+                    "ready": bool(m.get("ready", m.get("has_key"))),
+                }
+                for m in models
+            ] if models else [],
         },
         "paths": {
             "root": str(config.ROOT_DIR),
@@ -279,9 +290,12 @@ def compliance_scan(voice: str | None = None,
 def model_info() -> dict[str, Any]:
     """模型配置信息（脱敏展示）。"""
     configured = engine_adapter.any_model_configured()
+    ready = engine_adapter.any_model_ready()
     models = engine_adapter.list_models() if configured else []
     return {
         "configured": configured,
+        "ready": ready,
+        "execution_mode": "api_key" if ready else "agent_direct",
         "models": [
             {
                 # engine_adapter.list_models 返回键为 id / model_name / protocol
@@ -289,6 +303,8 @@ def model_info() -> dict[str, Any]:
                 "name": m.get("model_name", ""),
                 "protocol": m.get("protocol", ""),
                 "roles": m.get("roles", []),
+                "has_key": bool(m.get("has_key")),
+                "ready": bool(m.get("ready", m.get("has_key"))),
             }
             for m in models
         ],
