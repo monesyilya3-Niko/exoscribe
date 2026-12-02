@@ -8,7 +8,7 @@
 #define AppName "novel-lab"
 #define AppVersion "1.4.0"
 #define AppPublisher "monesyilya3-Niko"
-#define AppURL "https://github.com/monesyilya3-Niko/novel-dissection-lab"
+#define AppURL "https://github.com/monesyilya3-Niko/exoscribe"
 #define StageDir "dist\novel-lab-portable-v" + AppVersion
 
 [Setup]

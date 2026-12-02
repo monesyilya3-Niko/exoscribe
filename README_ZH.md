@@ -2,7 +2,7 @@
 
 [English](README.md) ｜ **中文**
 
-[![CI](https://github.com/monesyilya3-Niko/exoscribe/actions/workflows/ci.yml/badge.svg)](https://github.com/monesyilya3-Niko/exoscribe/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white) ![Zero Deps](https://img.shields.io/badge/backend-stdlib--only-success) ![MCP](https://img.shields.io/badge/MCP-23%20tools%20%7C%205%20resources%20%7C%203%20prompts-10B981)
+[![CI](https://github.com/monesyilya3-Niko/exoscribe/actions/workflows/ci.yml/badge.svg)](https://github.com/monesyilya3-Niko/exoscribe/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white) ![Zero Deps](https://img.shields.io/badge/backend-stdlib--only-success) ![MCP](https://img.shields.io/badge/MCP-28%20tools%20%7C%205%20resources%20%7C%203%20prompts-10B981)
 
 **面向长篇叙事工程的计算叙事学与 Agent 原生基础设施。**
 *长篇叙事领域的确定性文体学 Linter、Schema 校验原语资产库、交互式终端工作台与零依赖 MCP 运行时。*
@@ -13,7 +13,7 @@
 
 1. **叙事解构与原语引擎（`import`, `analyze`, `takeover`, `reports`, `assets`, `essence`）** — 基于 10 套正式 JSON Schema（`schema/`）的五阶段分层解构管线，将长篇文本沉淀为体裁物理隔离的叙事原语资产库；支持 **API Key 优先 / 无 Key 时由 Agent 直接接管五遍分析** 双模式闭环。
 2. **确定性文体学 Linter 与审计引擎（`check`, `deslop`, `poison`, `constitution`, `tension`, `words`）** — 纯算法驱动的中英双语 `deslop` 去 AI 腔审计、十大毒点扫描、设定宪法禁语审查、`tension` 张力曲线建模与 4 层 12 维质检，彻底消除大模型自评盲区。
-3. **Agent 原生 MCP 协议层与 CLI 运行时（`mcp`, `mcp-config`, `shell`, `capabilities`, `models`, `serve`, `stop`, `api`）** — 纯标准库 JSON-RPC 2.0 `stdio` MCP 服务器（**23 个工具 + 5 个可读资源 + 3 个工作流提示词**，支持按需懒拉起服务与 EOF 退出自动回收）、**30 条按四大板块组织的自发现 CLI 命令**（`exoscribe` 与 `novel` 双命令完全等价）、交互式 REPL 工作台（`exoscribe shell`）、一键 客户端配置生成器（`mcp-config`）以及完整本地 HTTP REST/SSE 接口。
+3. **Agent 原生 MCP 协议层与 CLI 运行时（`mcp`, `mcp-config`, `shell`, `capabilities`, `models`, `serve`, `stop`, `api`）** — 纯标准库 JSON-RPC 2.0 `stdio` MCP 服务器（**28 个工具 + 5 个可读资源 + 3 个工作流提示词**，支持按需懒拉起服务与 EOF 退出自动回收）、**30 条按四大板块组织的自发现 CLI 命令**（`exoscribe` 与 `novel` 双命令完全等价）、交互式 REPL 工作台（`exoscribe shell`）、一键 客户端配置生成器（`mcp-config`）以及完整本地 HTTP REST/SSE 接口。
 4. **本地优先创作与出版中枢（`project`, `platform`, 桌面端工作台）** — 预编译本地桌面工作台（`http://127.0.0.1:8000/`），支持节奏可视化、双栏精校、多平台过稿诊断（起点 / 番茄 / 晋江 / 知乎 / Royal Road / Amazon KDP / Webnovel）及纯标准库 OpenXML `.docx` / EPUB 3.0 / Shunn 出版级导出。所有手稿与资产永不离开本地设备。
 
 ## 30 秒 MCP 极速接入（Claude Desktop / Cursor / Codex / Antigravity）
@@ -57,10 +57,10 @@ PYTHONPATH=packages/novel-cli/src python -m novel_cli mcp
 
 | 产物 | 适合 | 用法 |
 |---|---|---|
-| `novel-lab-setup-v*.exe` | 普通用户 | 双击安装（免管理员），开始菜单/桌面快捷方式启动 |
-| `novel-lab-portable-v*.zip` | 便携场景 | 解压后双击 `Start.bat` |
+| `novel-lab-Setup-<version>-win64.exe` | 普通用户（GitHub Release） | 双击安装（免管理员，内置 Python 运行时），从开始菜单/桌面快捷方式启动 |
+| 本地绿色版构建（`python build/build_portable.py`） | 便携场景（本地打包） | 本地生成 `build/dist/novel-lab-portable-v<version>/` 后双击 `Start.bat`，或在已装 Python 3.10+ 环境直接运行 `Start.bat` |
 
-两者都**内置 Python 运行时**，无需安装任何依赖；完全本地运行，不上传任何数据。
+GitHub Release 的 Windows 安装包已**内置 Python 运行时**，无需手动安装依赖；完全本地运行，不上传任何数据。
 
 > ⚠️ 安装包**未做代码签名**，Windows SmartScreen 会提示“未知发布者”，需手动点击“更多信息 → 仍要运行”。
 
@@ -102,7 +102,7 @@ exoscribe capabilities                    # 输出按四大板块分组的 30 �
 exoscribe models presets                  # 查看内置外部模型预设
 exoscribe analyze <book_id>               # 智能拆书（有 Key 用 API，无 Key 转 Agent 接管）
 exoscribe deslop --file chapter1.txt      # 中英双语确定性去 AI 味诊断
-exoscribe mcp                             # 启动零依赖 MCP stdio 服务器（23 工具 / 5 资源 / 3 提示词）
+exoscribe mcp                             # 启动零依赖 MCP stdio 服务器（28 工具 / 5 资源 / 3 提示词）
 ```
 
 > 详细命令、全局参数（`--auto-serve` / `EXOSCRIBE_*`）与 MCP 配置见 [packages/novel-cli/README.md](packages/novel-cli/README.md)。
@@ -132,7 +132,7 @@ python -m gui.launch
 
 ```
 人类桌面 / Web  Vite + React + MUI + ECharts（预构建产物已入库，用户免装 Node）
-Agent CLI / MCP packages/novel-cli（`exoscribe` / `novel`：30 条命令 + MCP 23 工具 / 5 资源 / 3 提示词）
+Agent CLI / MCP packages/novel-cli（`exoscribe` / `novel`：30 条命令 + MCP 28 工具 / 5 资源 / 3 提示词）
   │  HTTP REST + SSE（端点数与实测基线见 AGENTS.md §7，明细见 docs/AGENT_API.md）
 后端服务        packages/novel-desktop + packages/novel-core（http.server + sqlite3，零第三方依赖）
   │  同进程 engine_adapter

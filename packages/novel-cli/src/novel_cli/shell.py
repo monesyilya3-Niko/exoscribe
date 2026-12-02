@@ -9,6 +9,7 @@ from typing import Any
 
 from . import __version__
 from .client import Client, ServiceError, ServiceUnavailable
+from .domain_commands import CLI_COMMAND_CATALOG
 from .io_utils import CommandError, resolve_service_info
 from .service_ctl import ensure_service_running, stop_service_by_root
 
@@ -71,6 +72,28 @@ def _probe_mode(info: Any, args: Any) -> str:
         return "offline"
 
 
+def _setup_readline() -> None:
+    """尽力启用标准库 readline 历史与命令补全；不可用时静默跳过。"""
+    try:
+        import readline
+    except (ImportError, OSError):
+        return
+    commands = sorted({*(c["name"] for c in CLI_COMMAND_CATALOG), "help", "clear", "exit", "quit"})
+
+    def _completer(text: str, state: int) -> str | None:
+        buf = readline.get_line_buffer().lstrip()
+        if " " in buf:
+            return None
+        matches = [cmd for cmd in commands if cmd.startswith(text)]
+        return matches[state] if state < len(matches) else None
+
+    try:
+        readline.set_completer(_completer)
+        readline.parse_and_bind("tab: complete")
+    except (OSError, RuntimeError, ValueError, AttributeError):
+        pass
+
+
 def run_shell(
     args: Any,
     root: Path,
@@ -84,11 +107,14 @@ def run_shell(
     no_auto_serve = bool(getattr(args, "no_auto_serve", False))
     keep_alive = bool(getattr(args, "keep_alive", False))
     started_by_us = False
+    started_pid: int | None = None
     info = None
 
     try:
         if not no_auto_serve and not getattr(args, "base_url", None):
             info, started_by_us = ensure_service_running(args, root, managed_by="novel-shell")
+            if started_by_us and info is not None and info.pid:
+                started_pid = int(info.pid)
         else:
             try:
                 info = resolve_service_info(args, root)
@@ -111,6 +137,8 @@ def run_shell(
         is_tty = bool(sys.stdin.isatty())
     except Exception:  # noqa: BLE001
         is_tty = False
+    if is_tty:
+        _setup_readline()
 
     prefix = _global_prefix_args(args)
     try:
@@ -180,7 +208,7 @@ def run_shell(
     finally:
         if started_by_us and not keep_alive:
             try:
-                stop_service_by_root(root)
+                stop_service_by_root(root, expected_pid=started_pid)
             except CommandError:
                 pass
     return 0

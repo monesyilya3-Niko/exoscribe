@@ -112,6 +112,18 @@ def _wait_pid_exit(pid: int, timeout_sec: float) -> bool:
     return not pid_alive(pid)
 
 
+def _clear_service_if_not_live(root: Path, *, expected_pid: int | None = None) -> None:
+    """仅当记录不在案、已退出或匹配 expected_pid 时清理 service.json，防止误删并发胜出者。"""
+    cur = read_service(root)
+    if cur is None:
+        return
+    if cur.pid and pid_alive(cur.pid) and (
+        expected_pid is None or int(cur.pid) != int(expected_pid)
+    ):
+        return
+    clear_service(root)
+
+
 def start_detached_service(
     root: Path,
     *,
@@ -138,7 +150,7 @@ def start_detached_service(
             kind="runtime", exit_code=1,
             hint="如需重启，先执行 `novel stop` 或删除 service.json。",
         )
-    clear_service(root)
+    _clear_service_if_not_live(root)
 
     actual_port = int(port or 0) or _free_port()
     actual_host = host or "127.0.0.1"
@@ -210,7 +222,7 @@ def start_detached_service(
     while time.monotonic() < deadline:
         if proc.poll() is not None:
             log.close()
-            clear_service(root)
+            _clear_service_if_not_live(root, expected_pid=proc.pid)
             raise CommandError(
                 f"服务进程启动即退出（返回码 {proc.returncode}）",
                 kind="runtime", exit_code=1,
@@ -231,8 +243,12 @@ def start_detached_service(
             time.sleep(0.4)
     else:
         proc.terminate()
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
         log.close()
-        clear_service(root)
+        _clear_service_if_not_live(root, expected_pid=proc.pid)
         raise CommandError(
             f"服务在 {READY_TIMEOUT:.0f}s 内未就绪：{last_error}",
             kind="runtime", exit_code=1,
@@ -276,11 +292,26 @@ def start_background_service(
     return final_info
 
 
-def stop_service_by_root(root: Path, *, force: bool = False) -> dict[str, Any]:
+def stop_service_by_root(
+    root: Path,
+    *,
+    force: bool = False,
+    expected_pid: int | None = None,
+) -> dict[str, Any]:
     """停止指定数据目录下的后台服务（默认保护 desktop 管理的服务）。"""
     info = read_service(root)
     if not info:
         raise CommandError("没有记录在案的服务", kind="runtime", exit_code=1)
+    if expected_pid is not None and info.pid and int(info.pid) != int(expected_pid):
+        return {
+            "stopped": False,
+            "skipped": True,
+            "reason": "pid_mismatch",
+            "pid": info.pid,
+            "expected_pid": int(expected_pid),
+            "managed_by": info.managed_by,
+            "graceful": False,
+        }
     if info.managed_by == "desktop" and not force:
         raise CommandError(
             "当前运行的是桌面版服务（managed_by=desktop），默认拒绝停止以免中断桌面窗口",
@@ -351,14 +382,27 @@ def ensure_service_running(
             except (ServiceUnavailable, ServiceError):
                 pass
 
-    info = start_background_service(
-        root,
-        token=str(
-            token
-            or os.environ.get("EXOSCRIBE_TOKEN")
-            or os.environ.get("NOVEL_LAB_TOKEN")
-            or ""
-        ),
-        managed_by=managed_by,
+    raw_token = str(
+        token
+        or os.environ.get("EXOSCRIBE_TOKEN")
+        or os.environ.get("NOVEL_LAB_TOKEN")
+        or ""
     )
-    return info, True
+    try:
+        info = start_background_service(
+            root,
+            token=raw_token,
+            managed_by=managed_by,
+        )
+        return info, True
+    except CommandError:
+        for _ in range(3):
+            time.sleep(0.3)
+            cur = read_service(root)
+            if cur and (not cur.pid or pid_alive(cur.pid)):
+                try:
+                    Client(cur, token=token, timeout=3.0).health(timeout=3.0)
+                    return cur, False
+                except (ServiceUnavailable, ServiceError):
+                    continue
+        raise

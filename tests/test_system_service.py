@@ -96,14 +96,11 @@ class TestSystemStatus(unittest.TestCase):
             system_service.invalidate_dir_size_cache()
 
     def test_dir_size_cache_actually_hits(self):
-        """性能守卫：TTL 内重复调用必须跳过目录遍历（否则每次请求全盘 stat）。
-
-        注意：隔离目录里文件很少时，遍历本身就快（<3ms），冷热差异会被
-        计时噪声淹没。故本用例**先造出足够多的文件**让遍历成本可见，
-        再断言倍数——否则在干净的测试环境里这个守卫恒假绿。
-        """
+        """性能与确定性守卫：TTL 内重复调用必须跳过目录遍历（不再因系统抖动误红）。"""
         import os
         import time
+        from unittest import mock
+
         os.environ.pop("NOVEL_LAB_SYS_TTL", None)   # 用默认 TTL
         probe_dir = config.ASSETS_ROOT / "_perf_probe"
         created = []
@@ -115,19 +112,41 @@ class TestSystemStatus(unittest.TestCase):
                 created.append(p)
 
             system_service.invalidate_dir_size_cache()
-            t0 = time.perf_counter()
-            system_service.system_status()
-            cold = time.perf_counter() - t0
-            t0 = time.perf_counter()
-            for _ in range(10):
+            with mock.patch.object(
+                system_service, "_scan_dir_size", wraps=system_service._scan_dir_size,
+            ) as scan_spy:
+                cold_status = system_service.system_status()
+                self.assertEqual(scan_spy.call_count, 4)
+
+                for _ in range(10):
+                    warm_status = system_service.system_status()
+                    self.assertEqual(
+                        warm_status["disk"]["assets_bytes"],
+                        cold_status["disk"]["assets_bytes"],
+                    )
+                self.assertEqual(scan_spy.call_count, 4, "TTL 内重复调用不应再次扫描目录")
+
+                os.environ["NOVEL_LAB_SYS_TTL"] = "0"
                 system_service.system_status()
-            warm = (time.perf_counter() - t0) / 10
+                self.assertEqual(scan_spy.call_count, 8, "TTL=0 时应重新扫描 4 个目录")
+
+            os.environ.pop("NOVEL_LAB_SYS_TTL", None)
+            system_service.invalidate_dir_size_cache()
+            t0 = time.perf_counter()
+            cold = system_service._dir_size_cached(probe_dir)
+            cold_sec = time.perf_counter() - t0
+            t0 = time.perf_counter()
+            for _ in range(100):
+                warm = system_service._dir_size_cached(probe_dir)
+                self.assertEqual(warm, cold)
+            warm_sec = (time.perf_counter() - t0) / 100
             self.assertGreater(
-                cold, warm * 5,
-                f"目录体积缓存未生效：冷 {cold*1000:.1f}ms 热 {warm*1000:.2f}ms，"
-                f"倍数仅 {cold/max(warm,1e-9):.1f}x（应 >5x）",
+                cold_sec, warm_sec * 5,
+                f"目录体积缓存未生效：冷 {cold_sec*1000:.2f}ms 热 {warm_sec*1000:.4f}ms，"
+                f"倍数仅 {cold_sec/max(warm_sec,1e-9):.1f}x（应 >5x）",
             )
         finally:
+            os.environ.pop("NOVEL_LAB_SYS_TTL", None)
             for p in created:
                 p.unlink(missing_ok=True)
             try:
@@ -135,6 +154,22 @@ class TestSystemStatus(unittest.TestCase):
             except OSError:
                 pass
             system_service.invalidate_dir_size_cache()
+
+    def test_scan_dir_size_counts_nested_files(self):
+        nested = config.ASSETS_ROOT / "_nested_probe" / "sub"
+        nested.mkdir(parents=True, exist_ok=True)
+        fp = nested / "sample.bin"
+        try:
+            fp.write_bytes(b"a" * 512)
+            size = system_service._scan_dir_size(config.ASSETS_ROOT / "_nested_probe")
+            self.assertEqual(size, 512)
+        finally:
+            fp.unlink(missing_ok=True)
+            try:
+                nested.rmdir()
+                nested.parent.rmdir()
+            except OSError:
+                pass
 
 
 class TestComplianceScan(unittest.TestCase):

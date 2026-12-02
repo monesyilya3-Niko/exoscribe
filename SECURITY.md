@@ -37,7 +37,7 @@ novel-lab 设计为**单机本机应用**（local-only application）：
 
 **请勿公开 issue 报告安全漏洞。**
 
-使用 GitHub [Security Advisories → Report a vulnerability](https://github.com/monesyilya3-Niko/novel-dissection-lab/security/advisories/new)
+使用 GitHub [Security Advisories → Report a vulnerability](https://github.com/monesyilya3-Niko/exoscribe/security/advisories/new)
 私密报告（不使用公开 issue、不接受邮件报告）。
 
 请包含：影响版本、复现步骤、影响评估。
@@ -87,7 +87,7 @@ Only the latest release receives security fixes. Please upgrade if you are behin
 ### Reporting a vulnerability
 
 **Do not open a public issue.** Use GitHub
-[Security Advisories → Report a vulnerability](https://github.com/monesyilya3-Niko/novel-dissection-lab/security/advisories/new).
+[Security Advisories → Report a vulnerability](https://github.com/monesyilya3-Niko/exoscribe/security/advisories/new).
 
 Include the affected version, reproduction steps, and impact assessment. You will get
 an acknowledgement within **72 hours**. We credit reporters publicly after a coordinated

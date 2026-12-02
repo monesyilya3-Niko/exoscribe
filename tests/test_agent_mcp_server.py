@@ -528,6 +528,148 @@ class TestAgentMcpServer(unittest.TestCase):
         finally:
             _isolation.remove_tree(empty_dir)
 
+    def test_new_native_tools_and_input_validation(self):
+        """验证 5 个新增高频 MCP 工具与参数校验/novel_api_request 安全边界。"""
+        book_fp = self._tmp / "mcp_native_tools_book.txt"
+        book_fp.write_text(
+            "\n\n".join(f"第{i}章 青石街\n\n寒风吹过青石板，檐角铁马叮当作响。" * 25 for i in range(1, 6)),
+            encoding="utf-8",
+        )
+        export_out = self._tmp / "exports" / "mcp_native_proj.md"
+
+        setup_reqs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": "novel_import_book", "arguments": {"path": str(book_fp)}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "novel_api_request",
+                    "arguments": {"method": "POST", "path": "/api/writing/projects", "body": {"name": "mcp_native_proj"}},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {
+                    "name": "novel_writing_save_chapter",
+                    "arguments": {
+                        "project": "mcp_native_proj",
+                        "chapter_no": 1,
+                        "title": "第1章 青石街",
+                        "content": "寒风吹过青石板。\n\n油灯晃了三下。",
+                    },
+                },
+            },
+        ]
+        stdin1 = "\n".join(json.dumps(r, ensure_ascii=False) for r in setup_reqs).encode("utf-8") + b"\n"
+        rc1, out1, err1 = self._run_mcp(stdin1)
+        self.assertEqual(rc1, 0, err1)
+        by_id1 = {json.loads(ln)["id"]: json.loads(ln) for ln in out1.decode("utf-8").splitlines() if ln.strip()}
+        for rid in (2, 3, 4):
+            self.assertFalse(by_id1[rid]["result"]["isError"], f"setup id={rid} failed: {by_id1[rid]}")
+        bid = json.loads(by_id1[2]["result"]["content"][0]["text"])["book_id"]
+
+        reqs = [
+            {"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "novel_takeover_status", "arguments": {"book_id": bid}}},
+            {"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "novel_writing_chapters", "arguments": {"project": "mcp_native_proj"}}},
+            {"jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": {"name": "novel_writing_read_chapter", "arguments": {"project": "mcp_native_proj", "chapter_no": 1}}},
+            {
+                "jsonrpc": "2.0",
+                "id": 13,
+                "method": "tools/call",
+                "params": {
+                    "name": "novel_writing_export",
+                    "arguments": {"project": "mcp_native_proj", "format": "md", "out_path": str(export_out)},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 14,
+                "method": "tools/call",
+                "params": {"name": "novel_words_count", "arguments": {"text": "寒风吹过青石板 test", "mode": "auto"}},
+            },
+            # 输入校验与 novel_api_request 安全防线
+            {
+                "jsonrpc": "2.0",
+                "id": 15,
+                "method": "tools/call",
+                "params": {"name": "novel_api_request", "arguments": {"method": "TRACE", "path": "/api/system/status"}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 16,
+                "method": "tools/call",
+                "params": {"name": "novel_api_request", "arguments": {"method": "GET", "path": "/etc/passwd"}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 17,
+                "method": "tools/call",
+                "params": {"name": "novel_api_request", "arguments": {"method": "GET", "path": "/api/../secret"}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 18,
+                "method": "tools/call",
+                "params": {"name": "novel_book_results", "arguments": {"book_id": ""}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 19,
+                "method": "tools/call",
+                "params": {"name": "novel_deslop", "arguments": {"text": "   "}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 20,
+                "method": "tools/call",
+                "params": {
+                    "name": "novel_writing_save_chapter",
+                    "arguments": {"project": "mcp_native_proj", "chapter_no": 0, "content": "正文"},
+                },
+            },
+            {"jsonrpc": "2.0", "id": 21, "method": "ping"},
+        ]
+        stdin2 = "\n".join(json.dumps(r, ensure_ascii=False) for r in reqs).encode("utf-8") + b"\n"
+        rc2, out2, err2 = self._run_mcp(stdin2)
+        self.assertEqual(rc2, 0, err2)
+        by_id2 = {json.loads(ln)["id"]: json.loads(ln) for ln in out2.decode("utf-8").splitlines() if ln.strip()}
+
+        for ok_id in (10, 11, 12, 13, 14):
+            self.assertFalse(by_id2[ok_id]["result"]["isError"], f"id={ok_id} failed: {by_id2[ok_id]}")
+
+        tstatus = json.loads(by_id2[10]["result"]["content"][0]["text"])
+        self.assertEqual(tstatus["next_pass"], "pass1_structure")
+        self.assertEqual(len(tstatus["pending_passes"]), 5)
+
+        ch_list_text = by_id2[11]["result"]["content"][0]["text"]
+        self.assertIn("第1章 青石街", ch_list_text)
+
+        ch_read_text = by_id2[12]["result"]["content"][0]["text"]
+        self.assertIn("寒风吹过青石板", ch_read_text)
+
+        exp_payload = json.loads(by_id2[13]["result"]["content"][0]["text"])
+        self.assertEqual(exp_payload["saved_to"], str(export_out.resolve()))
+        self.assertGreater(exp_payload["bytes_written"], 0)
+        self.assertTrue(export_out.is_file())
+        self.assertIn("寒风吹过青石板", export_out.read_text(encoding="utf-8"))
+
+        words_payload = json.loads(by_id2[14]["result"]["content"][0]["text"])
+        self.assertGreater(words_payload["total"], 0)
+
+        for err_id in (15, 16, 17, 18, 19, 20):
+            self.assertTrue(by_id2[err_id]["result"]["isError"], f"id={err_id} 应触发参数校验错误: {by_id2[err_id]}")
+
+        self.assertEqual(by_id2[21]["result"], {})
+
 
 if __name__ == "__main__":
     unittest.main()

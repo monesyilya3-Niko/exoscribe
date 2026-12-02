@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -12,7 +13,6 @@ from . import __version__
 from .client import Client, ServiceError, ServiceUnavailable
 from .discovery import (
     ServiceInfo,
-    clear_service,
     data_dir,
     pid_alive,
     read_service,
@@ -26,6 +26,7 @@ from .io_utils import (
 )
 from .service_ctl import (
     READY_TIMEOUT,
+    _clear_service_if_not_live,
     _clear_stop_signal,
     _desktop_launch_args,
     _is_spawned_service,
@@ -154,6 +155,12 @@ def cmd_doctor(args, root: Path) -> tuple[Any, dict[str, Any]]:
     add("python", sys.version_info >= (3, 10), f"{sys.version.split()[0]}")
     repo = find_repo_root()
     add("repo_root", repo is not None, str(repo) if repo else "未找到项目根")
+    found_bins = [p for p in (shutil.which("exoscribe"), shutil.which("novel")) if p]
+    add(
+        "cli_executables",
+        bool(found_bins),
+        " | ".join(found_bins) if found_bins else "仅可通过 python -m novel_cli 调用",
+    )
     add("data_dir", root.is_dir(), str(root))
     add("index_db", (root / "index.db").is_file(), str(root / "index.db"))
     info = read_service(root)
@@ -161,13 +168,25 @@ def cmd_doctor(args, root: Path) -> tuple[Any, dict[str, Any]]:
     if info:
         add("service_pid", pid_alive(info.pid), f"pid={info.pid}")
         try:
-            Client(info, token=getattr(args, "token", None)).health(timeout=5)
+            health = Client(info, token=getattr(args, "token", None)).health(timeout=5)
             add("service_reachable", True, info.base_url)
+            model_info = (health or {}).get("model") if isinstance(health, dict) else None
+            if isinstance(model_info, dict):
+                mode = str(
+                    model_info.get("execution_mode")
+                    or ("api_key" if model_info.get("ready") else "agent_direct")
+                )
+                ready = bool(model_info.get("ready"))
+                add("llm_mode", True, f"{mode} (api_key_ready={ready})")
         except (ServiceUnavailable, ServiceError) as exc:
             add("service_reachable", False, f"{info.base_url}: {exc}")
     else:
         add("service_reachable", False, "无 service.json")
-    ok = all(c["ok"] for c in checks if c["check"] not in ("service_reachable", "service_file"))
+    ok = all(
+        c["ok"]
+        for c in checks
+        if c["check"] not in ("service_reachable", "service_file", "cli_executables", "llm_mode")
+    )
     return {"ok": ok, "version": __version__, "checks": checks}, {}
 
 
@@ -217,7 +236,7 @@ def cmd_serve(args, root: Path) -> tuple[Any, dict[str, Any]]:
                 _clear_stop_signal(stop_fp)
     finally:
         log.close()
-        clear_service(root)
+        _clear_service_if_not_live(root, expected_pid=final_info.pid or proc.pid)
     return {"stopped": True, "pid": final_info.pid}, {}
 
 

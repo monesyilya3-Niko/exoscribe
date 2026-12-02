@@ -15,8 +15,8 @@
 - Node 22 + npm（仅前端开发需要；`gui/web/dist` 预构建产物入库，纯后端开发免装）
 
 ```bash
-git clone https://github.com/monesyilya3-Niko/novel-dissection-lab.git
-cd novel-dissection-lab
+git clone https://github.com/monesyilya3-Niko/exoscribe.git
+cd exoscribe
 git config core.hooksPath .githooks   # 启用提交前自动测试（强烈建议）
 python run_tests.py                    # 确认基线全绿
 ```
@@ -119,8 +119,8 @@ several of them are unusual.
   so backend-only work needs no Node at all)
 
 ```bash
-git clone https://github.com/monesyilya3-Niko/novel-dissection-lab.git
-cd novel-dissection-lab
+git clone https://github.com/monesyilya3-Niko/exoscribe.git
+cd exoscribe
 git config core.hooksPath .githooks   # enable pre-commit test hook (strongly recommended)
 python run_tests.py                    # confirm the baseline is green
 ```

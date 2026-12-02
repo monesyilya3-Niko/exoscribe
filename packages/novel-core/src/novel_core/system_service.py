@@ -34,6 +34,29 @@ _log = get_logger("system_service")
 _DIR_SIZE_CACHE: dict[str, tuple[float, int]] = {}   # path_str -> (ts, size)
 
 
+def _scan_dir_size(p: Path) -> int:
+    """用 os.scandir 迭代统计目录字节数（单次系统调用，不跟随符号链接）。"""
+    if not p.is_dir():
+        return 0
+    total = 0
+    stack: list[Path | str] = [p]
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total
+
+
 def _dir_size_cached(p: Path) -> int:
     """目录总字节数；带 TTL 缓存。"""
     import time
@@ -43,14 +66,7 @@ def _dir_size_cached(p: Path) -> int:
     if cached and (now - cached[0]) < _cache_ttl():
         return cached[1]
 
-    total = 0
-    if p.is_dir():
-        for f in p.rglob("*"):
-            try:
-                if f.is_file():
-                    total += f.stat().st_size
-            except OSError:
-                continue
+    total = _scan_dir_size(p)
     _DIR_SIZE_CACHE[key] = (now, total)
     return total
 

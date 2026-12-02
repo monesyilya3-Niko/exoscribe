@@ -130,6 +130,11 @@ MCP_TOOL_NAMES: list[str] = [
     "novel_reports_generate",
     "novel_writing_inject",
     "novel_writing_generate",
+    "novel_takeover_status",
+    "novel_writing_chapters",
+    "novel_writing_read_chapter",
+    "novel_writing_export",
+    "novel_words_count",
 ]
 
 MCP_RESOURCE_URIS: list[str] = [

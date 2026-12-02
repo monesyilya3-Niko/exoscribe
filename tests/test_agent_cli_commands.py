@@ -830,6 +830,104 @@ class TestAgentCliBusinessCommands(unittest.TestCase):
         self.assertIn("常用终端工作台指令", text_out)
         self.assertIn("reachable", text_out)
 
+    def test_doctor_reports_llm_mode_and_cli_executables(self):
+        """doctor 应返回 llm_mode 与 cli_executables 检查项且整体 ok=True。"""
+        rc, env = self._run_cli(["doctor"])
+        self.assertEqual(rc, 0, env)
+        self.assertTrue(env["data"]["ok"], env)
+        checks = {c["check"]: c for c in env["data"]["checks"]}
+        self.assertIn("cli_executables", checks)
+        self.assertIn("llm_mode", checks)
+        self.assertTrue(checks["llm_mode"]["ok"])
+        self.assertRegex(checks["llm_mode"]["detail"], r"(api_key|agent_direct)")
+
+
+class TestServiceCtlConcurrencyAndSafety(unittest.TestCase):
+    """验证并发自启竞态保护、expected_pid 防误杀与胜出者接管。"""
+
+    def setUp(self):
+        self._tmp = Path(tempfile.mkdtemp(prefix="svc_ctl_race_"))
+        self.addCleanup(lambda: _isolation.remove_tree(self._tmp))
+
+    def test_clear_service_if_not_live_preserves_other_live_pid(self):
+        from novel_cli import service_ctl
+        from novel_cli.discovery import read_service, write_service
+
+        winner_pid = os.getpid()
+        write_service(
+            self._tmp,
+            ServiceInfo(
+                host="127.0.0.1",
+                port=18991,
+                pid=winner_pid,
+                managed_by="novel-mcp",
+            ),
+        )
+        service_ctl._clear_service_if_not_live(self._tmp, expected_pid=winner_pid + 9999)
+        kept = read_service(self._tmp)
+        self.assertIsNotNone(kept)
+        self.assertEqual(kept.pid, winner_pid)
+
+        # expected_pid=None 时只要 cur.pid 存活同样应保留
+        service_ctl._clear_service_if_not_live(self._tmp)
+        self.assertIsNotNone(read_service(self._tmp))
+
+        # 匹配 expected_pid 时应清理
+        service_ctl._clear_service_if_not_live(self._tmp, expected_pid=winner_pid)
+        self.assertIsNone(read_service(self._tmp))
+
+    def test_stop_service_by_root_skips_mismatched_expected_pid(self):
+        from novel_cli import service_ctl
+        from novel_cli.discovery import read_service, write_service
+
+        live_pid = os.getpid()
+        write_service(
+            self._tmp,
+            ServiceInfo(
+                host="127.0.0.1",
+                port=18992,
+                pid=live_pid,
+                managed_by="novel-shell",
+            ),
+        )
+        res = service_ctl.stop_service_by_root(self._tmp, expected_pid=live_pid + 12345)
+        self.assertFalse(res["stopped"])
+        self.assertTrue(res.get("skipped"))
+        self.assertEqual(res.get("reason"), "pid_mismatch")
+        kept = read_service(self._tmp)
+        self.assertIsNotNone(kept)
+        self.assertEqual(kept.pid, live_pid)
+
+    def test_ensure_service_running_adopts_winner_on_race(self):
+        from types import SimpleNamespace
+
+        from novel_cli import service_ctl
+        from novel_cli.discovery import write_service
+        from novel_cli.io_utils import CommandError
+
+        winner = ServiceInfo(
+            host="127.0.0.1",
+            port=18993,
+            pid=os.getpid(),
+            token="winner-tok",
+            managed_by="novel-mcp",
+        )
+
+        def fail_and_write_winner(*_args, **_kwargs):
+            write_service(self._tmp, winner)
+            raise CommandError("模拟并发 .lock 竞态退出", kind="runtime", exit_code=1)
+
+        args = SimpleNamespace(base_url=None, token=None)
+        with (
+            mock.patch.object(service_ctl, "start_background_service", side_effect=fail_and_write_winner),
+            mock.patch.object(service_ctl.time, "sleep", return_value=None),
+            mock.patch.object(Client, "health", return_value={"model": {"ready": False}}),
+        ):
+            info, started_by_us = service_ctl.ensure_service_running(args, self._tmp, managed_by="novel-mcp")
+        self.assertFalse(started_by_us)
+        self.assertEqual(info.port, 18993)
+        self.assertEqual(info.pid, os.getpid())
+
 
 class TestAgentServeStopLifecycle(unittest.TestCase):
     """子进程真实拉起 `novel serve --detach` 再优雅 `novel stop`。"""

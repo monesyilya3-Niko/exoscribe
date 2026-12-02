@@ -2,7 +2,7 @@
 
 **English** ｜ [中文](README_ZH.md)
 
-[![CI](https://github.com/monesyilya3-Niko/exoscribe/actions/workflows/ci.yml/badge.svg)](https://github.com/monesyilya3-Niko/exoscribe/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white) ![Zero Deps](https://img.shields.io/badge/backend-stdlib--only-success) ![MCP](https://img.shields.io/badge/MCP-23%20tools%20%7C%205%20resources%20%7C%203%20prompts-10B981)
+[![CI](https://github.com/monesyilya3-Niko/exoscribe/actions/workflows/ci.yml/badge.svg)](https://github.com/monesyilya3-Niko/exoscribe/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white) ![Zero Deps](https://img.shields.io/badge/backend-stdlib--only-success) ![MCP](https://img.shields.io/badge/MCP-28%20tools%20%7C%205%20resources%20%7C%203%20prompts-10B981)
 
 **Local-first narrative engineering runtime and computational narratology infrastructure for long-form storytelling.**
 *The deterministic stylometric linter, schema-validated narrative asset registry, interactive terminal workbench, and zero-dependency MCP server for AI agents and serious storytellers.*
@@ -13,7 +13,7 @@ Built on a **100% Python 3.10+ standard-library backend (zero third-party runtim
 
 1. **Computational Narratology & Primitives (`import`, `analyze`, `takeover`, `reports`, `assets`, `essence`)** — Five-pass stratified deconstruction validated against 10 formal JSON Schemas (`schema/`), distilling long-form texts into genre-isolated narrative primitives (with automatic `api_key` vs `agent_direct` takeover when no API key is set).
 2. **Deterministic Stylometric QA (`check`, `deslop`, `poison`, `constitution`, `tension`, `words`)** — Purely algorithmic bilingual anti-slop auditing, taboo scanning, setting constitution enforcement, tension curve modeling, and 4-layer 12-dimension QA that eliminate LLM self-grading bias.
-3. **Agent Runtime & MCP (`mcp`, `mcp-config`, `shell`, `capabilities`, `models`, `serve`, `stop`, `api`)** — Pure-stdlib JSON-RPC 2.0 `stdio` MCP server exposing **23 tools, 5 resources, and 3 prompt workflows** with lazy auto-serve + EOF cleanup, a **30-command** self-discoverable Agent CLI (`exoscribe` / `novel`), interactive REPL (`exoscribe shell`), one-click client config generator (`mcp-config`), and a local HTTP REST/SSE API.
+3. **Agent Runtime & MCP (`mcp`, `mcp-config`, `shell`, `capabilities`, `models`, `serve`, `stop`, `api`)** — Pure-stdlib JSON-RPC 2.0 `stdio` MCP server exposing **28 tools, 5 resources, and 3 prompt workflows** with lazy auto-serve + EOF cleanup, a **30-command** self-discoverable Agent CLI (`exoscribe` / `novel`), interactive REPL (`exoscribe shell`), one-click client config generator (`mcp-config`), and a local HTTP REST/SSE API.
 4. **Authoring Studio & Publishing (`project`, `platform`, Desktop Workbench)** — Prebuilt desktop/web studio (`http://127.0.0.1:8000/`) with pacing telemetry, dual-pane proofreading, multi-platform diagnostics (Qidian / Fanqie / Jinjiang / Zhihu / Royal Road / Amazon KDP / Webnovel), and zero-dependency publishing export (OpenXML `.docx`, EPUB 3.0, Markdown, Shunn).
 
 ## 30-Second MCP Quickstart (Claude Desktop / Cursor / Codex / Antigravity)
@@ -57,10 +57,10 @@ Download from [Releases](https://github.com/monesyilya3-Niko/exoscribe/releases)
 
 | Artifact | For | How to use |
 |---|---|---|
-| `novel-lab-setup-v*.exe` | Regular users | Double-click to install (no admin needed); launch from Start Menu / desktop shortcut |
-| `novel-lab-portable-v*.zip` | Portable use | Unzip, then double-click `Start.bat` |
+| `novel-lab-Setup-<version>-win64.exe` | Regular users (GitHub Release) | Double-click to install (no admin needed, bundles an embedded Python runtime); launch from Start Menu / desktop shortcut |
+| Local portable bundle (`python build/build_portable.py`) | Portable use (local build) | Build locally (`build/dist/novel-lab-portable-v<version>/`) or run `Start.bat` directly with Python 3.10+ |
 
-Both bundles include a **Python runtime** — no dependencies to install.
+The Release Windows installer includes a **Python runtime** — no dependencies to install.
 Everything runs locally; no data leaves your machine.
 
 > ⚠️ The installer is **not code-signed**. Windows SmartScreen will show an
@@ -112,7 +112,7 @@ exoscribe capabilities                   # machine-readable 4-pillar CLI & MCP m
 exoscribe models presets                 # inspect built-in LLM presets
 exoscribe analyze <book_id>              # auto mode: external API if ready, else Agent direct takeover
 exoscribe deslop --file chapter1.txt     # bilingual deterministic de-slop diagnostics
-exoscribe mcp                            # zero-dependency MCP stdio server (23 tools / 5 resources / 3 prompts)
+exoscribe mcp                            # zero-dependency MCP stdio server (28 tools / 5 resources / 3 prompts)
 ```
 
 ### Option 3 — Offline Engine CLI
@@ -140,7 +140,7 @@ Workbenches: Overview (`total` KPIs & 4-pillar cards) / Narratology / Authoring 
 
 ```
 Human UI       Vite + React + MUI + ECharts (pre-built into gui/web/dist; no Node required to run)
-Agent CLI/MCP  packages/novel-cli (`exoscribe` / `novel`: 30 CLI commands + MCP 23 tools / 5 resources / 3 prompts)
+Agent CLI/MCP  packages/novel-cli (`exoscribe` / `novel`: 30 CLI commands + MCP 28 tools / 5 resources / 3 prompts)
     │  HTTP REST + SSE (endpoint count in AGENTS.md §7; specs in docs/AGENT_API.md)
 Backend        packages/novel-desktop + packages/novel-core (pure stdlib: http.server + sqlite3)
     │  in-process engine adapter

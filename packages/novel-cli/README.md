@@ -75,7 +75,7 @@
 
 ---
 
-## 3. MCP stdio 服务器（23 工具 / 5 资源 / 3 提示词）
+## 3. MCP stdio 服务器（28 工具 / 5 资源 / 3 提示词）
 
 启动零依赖 MCP 服务器供 Claude Code / Cursor / Codex / Antigravity / Cline 等外部 Agent 原生接入（自动匹配 JSONL 与 `Content-Length` 帧；支持 `logging/setLevel` 与 `notifications/cancelled`）：
 
@@ -96,7 +96,7 @@ exoscribe mcp-config --client cursor --write ~/.cursor/mcp.json
 
 ### 暴露能力清单
 
-- **23 个 Tools**：`novel_health`、`novel_books_list`、`novel_import_book`、`novel_analyze_offline`、`novel_book_results`、`novel_assets_list`、`novel_essence_search`、`novel_quality_check`、`novel_deslop`、`novel_poison_check`、`novel_constitution_check`、`novel_platform_diagnose`、`novel_tension_analysis`、`novel_writing_projects`、`novel_writing_save_chapter`、`novel_api_request`、`novel_models_status`、`novel_analyze`、`novel_takeover_get`、`novel_takeover_submit`、`novel_reports_generate`、`novel_writing_inject`、`novel_writing_generate`。
+- **28 个 Tools**：`novel_health`、`novel_books_list`、`novel_import_book`、`novel_analyze_offline`、`novel_book_results`、`novel_assets_list`、`novel_essence_search`、`novel_quality_check`、`novel_deslop`、`novel_poison_check`、`novel_constitution_check`、`novel_platform_diagnose`、`novel_tension_analysis`、`novel_writing_projects`、`novel_writing_save_chapter`、`novel_api_request`、`novel_models_status`、`novel_analyze`、`novel_takeover_get`、`novel_takeover_submit`、`novel_reports_generate`、`novel_writing_inject`、`novel_writing_generate`、`novel_takeover_status`、`novel_writing_chapters`、`novel_writing_read_chapter`、`novel_writing_export`、`novel_words_count`。
 - **5 个 Resources（`resources/list` / `resources/read`）**：`novel://status`、`novel://models`、`novel://books`、`novel://projects`、`novel://capabilities`（支持离线读取）。
 - **3 个 Prompts（`prompts/list` / `prompts/get`）**：`dissect_book`、`write_chapter`、`polish_chapter`。
 

@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import base64
 import json
 import sys
 from dataclasses import dataclass
@@ -19,12 +20,14 @@ from .domain_commands import (
     run_smart_analyze,
     run_smart_generate,
     run_takeover_get,
+    run_takeover_status,
     run_takeover_submit,
 )
 from .io_utils import CommandError, quote_seg, resolve_service_info
 from .service_ctl import ensure_service_running, stop_service_by_root
 
 PROTOCOL_VERSION = "2024-11-05"
+_ALLOWED_HTTP_METHODS = frozenset({"GET", "POST", "PUT", "DELETE"})
 _VALID_LOG_LEVELS = frozenset({
     "debug", "info", "notice", "warning", "error", "critical", "alert", "emergency",
 })
@@ -35,7 +38,28 @@ class McpSession:
     auto_serve: bool = True
     keep_alive: bool = False
     started_by_us: bool = False
+    started_pid: int | None = None
     log_level: str = "info"
+
+
+def _req_nonempty(a: dict[str, Any], key: str, *, strip: bool = True) -> str:
+    val = a.get(key)
+    if not isinstance(val, str) or not val.strip():
+        raise CommandError(f"缺少必填参数 {key}", kind="usage", exit_code=2)
+    return val.strip() if strip else val
+
+
+def _req_pos_int(a: dict[str, Any], key: str) -> int:
+    val = a.get(key)
+    if val is None or isinstance(val, (bool, float)):
+        raise CommandError(f"参数 {key} 必须为正整数", kind="usage", exit_code=2)
+    try:
+        parsed = int(val)
+    except (TypeError, ValueError) as exc:
+        raise CommandError(f"参数 {key} 必须为正整数", kind="usage", exit_code=2) from exc
+    if parsed <= 0:
+        raise CommandError(f"参数 {key} 必须为正整数", kind="usage", exit_code=2)
+    return parsed
 
 
 def _get_client(args: Any, root: Path, session: McpSession | None = None) -> Client:
@@ -48,6 +72,7 @@ def _get_client(args: Any, root: Path, session: McpSession | None = None) -> Cli
         info, started = ensure_service_running(args, root, managed_by="novel-mcp")
         if started and session is not None:
             session.started_by_us = True
+            session.started_pid = info.pid or None
     return Client(
         info,
         token=getattr(args, "token", None),
@@ -284,6 +309,46 @@ TOOLS: list[dict[str, Any]] = [
         },
         ["project", "chapter_no", "voice", "task"],
     ),
+    _tool_def(
+        "novel_takeover_status",
+        "查询书籍 Agent 直接接管拆书 5 遍扫描的完成进度（已提交/待处理 Pass）。",
+        {"book_id": {"type": "string", "description": "书籍 ID"}},
+        ["book_id"],
+    ),
+    _tool_def(
+        "novel_writing_chapters",
+        "列出共享写作项目的所有章节元信息与字数。",
+        {"project": {"type": "string", "description": "项目名"}},
+        ["project"],
+    ),
+    _tool_def(
+        "novel_writing_read_chapter",
+        "读取共享写作项目指定章节的正文与元信息。",
+        {
+            "project": {"type": "string", "description": "项目名"},
+            "chapter_no": {"type": "integer", "description": "章节序号（正整数）"},
+        },
+        ["project", "chapter_no"],
+    ),
+    _tool_def(
+        "novel_writing_export",
+        "将写作项目导出为 TXT / Markdown / Word (.docx)，可选直接写入本地磁盘文件。",
+        {
+            "project": {"type": "string", "description": "项目名"},
+            "format": {"type": "string", "description": "txt（默认）/ md / docx"},
+            "out_path": {"type": "string", "description": "可选导出落盘路径"},
+        },
+        ["project"],
+    ),
+    _tool_def(
+        "novel_words_count",
+        "按中英双语规则精确统计文本字数、词数与段落指标。",
+        {
+            "text": {"type": "string", "description": "待统计文本"},
+            "mode": {"type": "string", "description": "auto（默认）/ zh / en"},
+        },
+        ["text"],
+    ),
 ]
 
 
@@ -452,20 +517,18 @@ def call_tool(
     if name == "novel_books_list":
         return client.get("/api/books")
     if name == "novel_import_book":
-        raw_path = str(a.get("path") or "")
-        if not raw_path.strip():
-            raise CommandError("缺少 path 参数", kind="usage", exit_code=2)
+        raw_path = _req_nonempty(a, "path")
         body: dict[str, Any] = {"path": str(Path(raw_path).expanduser().resolve())}
         if a.get("batch_size") is not None:
             body["batch_size"] = int(a["batch_size"])
         return client.post("/api/import", body)
     if name == "novel_analyze_offline":
         return client.post("/api/analyze/offline", {
-            "book_id": str(a.get("book_id") or ""),
+            "book_id": _req_nonempty(a, "book_id"),
             "genre": str(a.get("genre") or "unknown"),
         })
     if name == "novel_book_results":
-        return client.get(f"/api/book/{quote_seg(str(a.get('book_id') or ''))}/results")
+        return client.get(f"/api/book/{quote_seg(_req_nonempty(a, 'book_id'))}/results")
     if name == "novel_assets_list":
         params = {}
         if a.get("kind"):
@@ -477,7 +540,7 @@ def call_tool(
         params = {k: str(a[k]) for k in ("query", "category", "genre", "platform", "book_id") if a.get(k)}
         return client.get("/api/essence/assets", params=params)
     if name == "novel_quality_check":
-        body = {"text": str(a.get("text") or "")}
+        body = {"text": _req_nonempty(a, "text", strip=False)}
         if a.get("voice"):
             body["voice"] = str(a["voice"])
         if a.get("genre_pack"):
@@ -485,13 +548,13 @@ def call_tool(
         return client.post("/api/quality/check", body)
     if name == "novel_deslop":
         return client.post("/api/writing/deslop", {
-            "text": str(a.get("text") or ""),
+            "text": _req_nonempty(a, "text", strip=False),
             "lang": str(a.get("lang") or "auto"),
         })
     if name == "novel_poison_check":
-        return client.post("/api/tools/poison-check", {"text": str(a.get("text") or "")})
+        return client.post("/api/tools/poison-check", {"text": _req_nonempty(a, "text", strip=False)})
     if name == "novel_constitution_check":
-        body = {"text": str(a.get("text") or "")}
+        body = {"text": _req_nonempty(a, "text", strip=False)}
         if "rules" in a and a["rules"] is not None:
             body["rules"] = a["rules"]
         if "characters_forbidden" in a and a["characters_forbidden"] is not None:
@@ -499,14 +562,14 @@ def call_tool(
         return client.post("/api/essence/constitution/check", body)
     if name == "novel_platform_diagnose":
         return client.post("/api/platform/diagnose", {
-            "platform_id": str(a.get("platform_id") or ""),
-            "chapter_text": str(a.get("chapter_text") or ""),
+            "platform_id": _req_nonempty(a, "platform_id"),
+            "chapter_text": _req_nonempty(a, "chapter_text", strip=False),
             "chapter_title": str(a.get("chapter_title") or ""),
             "chapter_num": int(a.get("chapter_num") or 1),
         })
     if name == "novel_tension_analysis":
         return client.post("/api/writing/tension-analysis", {
-            "text": str(a.get("text") or ""),
+            "text": _req_nonempty(a, "text", strip=False),
             "benchmark": str(a.get("benchmark") or "classic"),
             "segments_count": int(a.get("segments_count") or 10),
         })
@@ -514,21 +577,35 @@ def call_tool(
         return client.get("/api/writing/projects")
     if name == "novel_writing_save_chapter":
         body = {
-            "project": str(a.get("project") or ""),
-            "chapter_no": int(a.get("chapter_no") or 1),
-            "content": str(a.get("content") or ""),
+            "project": _req_nonempty(a, "project"),
+            "chapter_no": _req_pos_int(a, "chapter_no"),
+            "content": _req_nonempty(a, "content", strip=False),
         }
         if a.get("title") is not None:
             body["title"] = str(a["title"])
         return client.post("/api/writing/chapters", body)
     if name == "novel_api_request":
-        method = str(a.get("method") or "GET").upper()
-        path = str(a.get("path") or "")
-        return client.request(
-            method, path,
-            params=a.get("params") if isinstance(a.get("params"), dict) else None,
-            body=a.get("body") if isinstance(a.get("body"), dict) else None,
-        )
+        method = _req_nonempty(a, "method").upper()
+        if method not in _ALLOWED_HTTP_METHODS:
+            raise CommandError(
+                f"novel_api_request 仅支持 GET/POST/PUT/DELETE，收到：{method}",
+                kind="usage", exit_code=2,
+            )
+        path = _req_nonempty(a, "path")
+        if not path.startswith("/api/") or any(
+            bad in path for bad in ("://", "..", "\\", "\n", "\r", "\x00")
+        ):
+            raise CommandError(
+                f"novel_api_request path 必须为合法的 /api/... 相对路径：{path!r}",
+                kind="usage", exit_code=2,
+            )
+        raw_params = a.get("params")
+        if raw_params is not None and not isinstance(raw_params, dict):
+            raise CommandError("params 必须为 JSON 对象", kind="usage", exit_code=2)
+        raw_body = a.get("body")
+        if raw_body is not None and not isinstance(raw_body, dict):
+            raise CommandError("body 必须为 JSON 对象", kind="usage", exit_code=2)
+        return client.request(method, path, params=raw_params, body=raw_body)
     if name == "novel_models_status":
         return check_llm_availability(
             client,
@@ -537,7 +614,7 @@ def call_tool(
     if name == "novel_analyze":
         return run_smart_analyze(
             client,
-            str(a.get("book_id") or ""),
+            _req_nonempty(a, "book_id"),
             mode=str(a.get("mode") or "auto"),
             genre=str(a.get("genre") or "unknown"),
             model_id=str(a["model_id"]) if a.get("model_id") else None,
@@ -550,24 +627,29 @@ def call_tool(
     if name == "novel_takeover_get":
         return run_takeover_get(
             client,
-            str(a.get("book_id") or ""),
+            _req_nonempty(a, "book_id"),
             pass_name=str(a["pass_name"]) if a.get("pass_name") else None,
         )
     if name == "novel_takeover_submit":
+        content = a.get("content")
+        if (
+            content is None
+            or (isinstance(content, str) and not content.strip())
+            or (isinstance(content, dict) and not content)
+        ):
+            raise CommandError("缺少必填参数 content", kind="usage", exit_code=2)
         return run_takeover_submit(
             client,
-            str(a.get("book_id") or ""),
-            str(a.get("pass_name") or ""),
-            a.get("content"),
+            _req_nonempty(a, "book_id"),
+            _req_nonempty(a, "pass_name"),
+            content,
         )
     if name == "novel_reports_generate":
+        book_id = _req_nonempty(a, "book_id")
         body = {"assemble": bool(a.get("assemble", True))}
         if a.get("genre"):
             body["genre"] = str(a["genre"])
-        return client.post(
-            f"/api/book/{quote_seg(str(a.get('book_id') or ''))}/reports",
-            body,
-        )
+        return client.post(f"/api/book/{quote_seg(book_id)}/reports", body)
     if name == "novel_writing_inject":
         inj_body: dict[str, Any] = {}
         for k in (
@@ -584,10 +666,10 @@ def call_tool(
     if name == "novel_writing_generate":
         return run_smart_generate(
             client,
-            project=str(a.get("project") or ""),
-            chapter_no=int(a.get("chapter_no") or 1),
-            voice=str(a.get("voice") or ""),
-            task=str(a.get("task") or ""),
+            project=_req_nonempty(a, "project"),
+            chapter_no=_req_pos_int(a, "chapter_no"),
+            voice=_req_nonempty(a, "voice"),
+            task=_req_nonempty(a, "task", strip=False),
             mode=str(a.get("mode") or "auto"),
             genre_pack=str(a["genre_pack"]) if a.get("genre_pack") else None,
             novel_name=str(a["novel_name"]) if a.get("novel_name") else None,
@@ -599,6 +681,45 @@ def call_tool(
             timeout=float(a.get("timeout", 180.0) or 180.0),
             poll_interval=float(a.get("poll_interval", 1.0) or 1.0),
         )
+    if name == "novel_takeover_status":
+        return run_takeover_status(client, _req_nonempty(a, "book_id"))
+    if name == "novel_writing_chapters":
+        project = _req_nonempty(a, "project")
+        return client.get(f"/api/writing/projects/{quote_seg(project)}/chapters")
+    if name == "novel_writing_read_chapter":
+        project = _req_nonempty(a, "project")
+        chapter_no = _req_pos_int(a, "chapter_no")
+        return client.get(f"/api/writing/projects/{quote_seg(project)}/chapters/{chapter_no}")
+    if name == "novel_writing_export":
+        project = _req_nonempty(a, "project")
+        fmt = str(a.get("format") or "txt").strip().lower() or "txt"
+        if fmt not in ("txt", "md", "docx"):
+            raise CommandError(
+                f"不支持的导出格式：{fmt}（可选 txt / md / docx）",
+                kind="usage", exit_code=2,
+            )
+        data = client.get("/api/writing/export", params={"project": project, "format": fmt})
+        out_raw = a.get("out_path")
+        if out_raw is not None and str(out_raw).strip() and isinstance(data, dict):
+            out_path = Path(str(out_raw)).expanduser().resolve()
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            if "content_base64" in data:
+                raw_bytes = base64.b64decode(data["content_base64"])
+            elif "content" in data:
+                raw_bytes = str(data["content"]).encode("utf-8")
+            else:
+                raise CommandError("导出响应缺少 content 或 content_base64 字段",
+                                   kind="runtime", exit_code=1)
+            out_path.write_bytes(raw_bytes)
+            result = dict(data)
+            result["saved_to"] = str(out_path)
+            result["bytes_written"] = len(raw_bytes)
+            return result
+        return data
+    if name == "novel_words_count":
+        text = _req_nonempty(a, "text", strip=False)
+        mode = str(a.get("mode") or "auto").strip() or "auto"
+        return client.post("/api/writing/count-words", {"text": text, "mode": mode})
     raise CommandError(f"未知工具：{name}", kind="usage", exit_code=2)
 
 
@@ -778,7 +899,7 @@ def run_stdio(args: Any, root: Path) -> int:
     finally:
         if session.started_by_us and not session.keep_alive:
             try:
-                stop_service_by_root(root)
+                stop_service_by_root(root, expected_pid=session.started_pid)
             except CommandError:
                 pass
     return 0

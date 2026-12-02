@@ -27,6 +27,7 @@ CLI_SRC = ROOT / "packages" / "novel-cli" / "src"
 def _env(data_dir: Path) -> dict:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(CLI_SRC) + os.pathsep + env.get("PYTHONPATH", "")
+    env["EXOSCRIBE_DATA_DIR"] = str(data_dir)
     env["NOVEL_LAB_DATA_DIR"] = str(data_dir)
     env["PYTHONIOENCODING"] = "utf-8"
     return env

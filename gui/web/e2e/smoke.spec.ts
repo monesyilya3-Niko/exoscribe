@@ -90,4 +90,49 @@ test.describe('GUI 冒烟', () => {
     await expect(page.getByRole('heading', { name: '暮冬念春工作台' })).toBeVisible()
     expect(await page.evaluate(() => window.localStorage.getItem('novellab.theme-mode'))).toBe('dark')
   })
+
+  test('Exoscribe 四大板块入口、Agent/MCP 面板与双语切换持久化', async ({ page }) => {
+    const consoleErrors: string[] = []
+    const pageErrors: string[] = []
+    const failedResponses: string[] = []
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text())
+    })
+    page.on('pageerror', (err) => pageErrors.push(err.message))
+    page.on('response', (resp) => {
+      if (resp.status() >= 400) failedResponses.push(`${resp.status()} ${resp.url()}`)
+    })
+
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '暮冬念春工作台' })).toBeVisible()
+
+    // 四大板块快捷卡片完整呈现
+    await expect(page.getByText('五遍分层拆书与 Schema 校验原语资产（语料只是其一）')).toBeVisible()
+    await expect(page.getByText('确定性去 AI 腔 · 设定宪法 · 张力与十二维质检')).toBeVisible()
+    await expect(page.getByText('Agent 与 MCP 接入', { exact: true })).toBeVisible()
+    await expect(page.getByText('三栏沉浸工作台 · 原语注入 · 出版级导出')).toBeVisible()
+
+    // 进入 Agent 与 MCP 面板并核验真实运行时数据
+    await page.getByText('Agent 与 MCP 接入', { exact: true }).click()
+    await expect(page.getByText(/http:\/\/127\.0\.0\.1:\d+/)).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText(/调用模式：/)).toBeVisible()
+    await expect(page.getByText('自动拉起服务', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '复制 MCP 配置', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '复制免安装 MCP 配置', exact: true })).toBeVisible()
+    await expect(page.locator('pre', { hasText: '"mcpServers"' })).toBeVisible()
+
+    // 切换英文并刷新持久化验证
+    await page.getByRole('button', { name: /Switch to English|切换为英文/ }).click()
+    await expect(page.getByText('MCP Client Configuration', { exact: false })).toBeVisible({ timeout: 10_000 })
+    await page.reload()
+    await expect(page.getByText('Agent & MCP Runtime', { exact: true })).toBeVisible({ timeout: 10_000 })
+
+    // 切回中文恢复默认界面
+    await page.getByRole('button', { name: /Switch to Chinese|切换为中文/ }).click()
+    await expect(page.getByText('Agent 与 MCP 接入', { exact: true })).toBeVisible({ timeout: 10_000 })
+
+    expect(consoleErrors, `控制台不应报错: ${consoleErrors.join('; ')}`).toEqual([])
+    expect(pageErrors, `页面不应抛未捕获异常: ${pageErrors.join('; ')}`).toEqual([])
+    expect(failedResponses, `不应有 >=400 网络响应: ${failedResponses.join('; ')}`).toEqual([])
+  })
 })
