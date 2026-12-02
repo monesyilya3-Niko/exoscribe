@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
+import time
 from pathlib import Path
+
+_AGENT_TOKEN_LOCK = threading.Lock()
 
 
 def _find_project_root(start: Path) -> Path:
@@ -251,28 +255,44 @@ def get_or_create_agent_token() -> str:
     import secrets
 
     token_file = agent_token_file()
-    try:
-        if token_file.is_file():
-            existing = token_file.read_text(encoding="utf-8").strip()
-            if existing:
-                return existing
-    except OSError:
-        pass
 
-    token = secrets.token_urlsafe(32)
-    try:
-        token_file.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(token_file),
-                     os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(token)
+    def _read_existing() -> str:
         try:
-            os.chmod(token_file, 0o600)  # Windows 上为放宽 ACL 的近似，失败无妨
+            if token_file.is_file():
+                return token_file.read_text(encoding="utf-8").strip()
         except OSError:
             pass
-    except OSError:
-        pass
-    return token
+        return ""
+
+    with _AGENT_TOKEN_LOCK:
+        existing = _read_existing()
+        if existing:
+            return existing
+
+        token = secrets.token_urlsafe(32)
+        try:
+            token_file.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(
+                str(token_file),
+                os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                0o600,
+            )
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(token)
+            try:
+                os.chmod(token_file, 0o600)  # Windows 上为放宽 ACL 的近似，失败无妨
+            except OSError:
+                pass
+            return token
+        except FileExistsError:
+            for _ in range(10):
+                winner = _read_existing()
+                if winner:
+                    return winner
+                time.sleep(0.01)
+        except OSError:
+            pass
+        return _read_existing() or token
 
 
 # 资产索引扫描范围（阶段一），全部位于用户数据目录（运行时可写）。

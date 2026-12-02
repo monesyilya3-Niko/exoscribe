@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from .logging_setup import get_logger
 from .services import ServiceError
 
 _log = get_logger("system_service")
+_SETTINGS_LOCK = threading.RLock()
 
 
 # ---------------------------------------------------------------------------
@@ -366,28 +368,39 @@ def _save_settings_file(data: dict[str, Any]) -> None:
     """写入 settings.json（原子写）。"""
     path = _settings_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _dict_section(raw: Any) -> dict[str, Any]:
+    return raw if isinstance(raw, dict) else {}
 
 
 def get_settings() -> dict[str, Any]:
     """当前系统设置。优先级：环境变量 > settings.json > 默认值。"""
     saved = _load_settings_file()
+    thresholds = _dict_section(saved.get("thresholds"))
+    writing = _dict_section(saved.get("writing"))
+    ui = _dict_section(saved.get("ui"))
     return {
         "port": config.resolve_port(),
         "batch_size": config.batch_size_from_env(),
         "thresholds": {
-            "consistency_target": saved.get("thresholds", {}).get("consistency_target", 90),
-            "quality_pass_line": saved.get("thresholds", {}).get("quality_pass_line", 75),
-            "quality_warn_line": saved.get("thresholds", {}).get("quality_warn_line", 60),
+            "consistency_target": thresholds.get("consistency_target", 90),
+            "quality_pass_line": thresholds.get("quality_pass_line", 75),
+            "quality_warn_line": thresholds.get("quality_warn_line", 60),
         },
         "writing": {
-            "default_words": saved.get("writing", {}).get("default_words", 2400),
-            "max_attempts": saved.get("writing", {}).get("max_attempts", 3),
+            "default_words": writing.get("default_words", 2400),
+            "max_attempts": writing.get("max_attempts", 3),
         },
         "ui": {
-            "mode": saved.get("ui", {}).get("mode", "simple") if isinstance(saved.get("ui"), dict) and saved.get("ui", {}).get("mode") in ("simple", "advanced") else "simple",
+            "mode": ui.get("mode", "simple") if ui.get("mode") in ("simple", "advanced") else "simple",
         },
         "paths": {
             "root": str(config.ROOT_DIR),
@@ -399,6 +412,7 @@ def get_settings() -> dict[str, Any]:
             "db": str(config.DB_PATH),
         },
         "env_overrides": {
+            "EXOSCRIBE_PORT": os.environ.get("EXOSCRIBE_PORT", ""),
             "NOVEL_LAB_GUI_PORT": os.environ.get("NOVEL_LAB_GUI_PORT", ""),
             "NOVEL_LAB_GUI_BATCH_SIZE": os.environ.get("NOVEL_LAB_GUI_BATCH_SIZE", ""),
         },
@@ -411,76 +425,81 @@ def update_settings(updates: dict[str, Any]) -> dict[str, Any]:
     if not updates or not isinstance(updates, dict):
         raise ServiceError("updates 必须为 JSON 对象", 400)
 
-    saved = _load_settings_file()
+    with _SETTINGS_LOCK:
+        saved = _load_settings_file()
 
-    # 阈值设置
-    if "thresholds" in updates:
-        th = updates["thresholds"]
-        if not isinstance(th, dict):
-            raise ServiceError("thresholds 必须为对象", 400)
-        saved.setdefault("thresholds", {})
-        for key in ("consistency_target", "quality_pass_line", "quality_warn_line"):
-            if key in th:
-                val = th[key]
-                if isinstance(val, bool) or not isinstance(val, (int, float)) or not (0 <= val <= 100):
-                    raise ServiceError(f"{key} 必须为 0-100 的数值", 400)
-                saved["thresholds"][key] = int(val)
-        # 校验 pass_line >= warn_line
-        if saved["thresholds"].get("quality_pass_line", 75) < saved["thresholds"].get("quality_warn_line", 60):
-            raise ServiceError("quality_pass_line 必须 >= quality_warn_line", 400)
+        # 阈值设置
+        if "thresholds" in updates:
+            th = updates["thresholds"]
+            if not isinstance(th, dict):
+                raise ServiceError("thresholds 必须为对象", 400)
+            if not isinstance(saved.get("thresholds"), dict):
+                saved["thresholds"] = {}
+            for key in ("consistency_target", "quality_pass_line", "quality_warn_line"):
+                if key in th:
+                    val = th[key]
+                    if isinstance(val, bool) or not isinstance(val, (int, float)) or not (0 <= val <= 100):
+                        raise ServiceError(f"{key} 必须为 0-100 的数值", 400)
+                    saved["thresholds"][key] = int(val)
+            # 校验 pass_line >= warn_line
+            if saved["thresholds"].get("quality_pass_line", 75) < saved["thresholds"].get("quality_warn_line", 60):
+                raise ServiceError("quality_pass_line 必须 >= quality_warn_line", 400)
 
-    # 写作设置
-    if "writing" in updates:
-        wr = updates["writing"]
-        if not isinstance(wr, dict):
-            raise ServiceError("writing 必须为对象", 400)
-        saved.setdefault("writing", {})
-        if "default_words" in wr:
-            val = wr["default_words"]
-            if isinstance(val, bool) or not isinstance(val, int) or not (100 <= val <= 20000):
-                raise ServiceError("default_words 必须为 100-20000 的整数", 400)
-            saved["writing"]["default_words"] = val
-        if "max_attempts" in wr:
-            val = wr["max_attempts"]
-            if isinstance(val, bool) or not isinstance(val, int) or not (1 <= val <= 10):
-                raise ServiceError("max_attempts 必须为 1-10 的整数", 400)
-            saved["writing"]["max_attempts"] = val
+        # 写作设置
+        if "writing" in updates:
+            wr = updates["writing"]
+            if not isinstance(wr, dict):
+                raise ServiceError("writing 必须为对象", 400)
+            if not isinstance(saved.get("writing"), dict):
+                saved["writing"] = {}
+            if "default_words" in wr:
+                val = wr["default_words"]
+                if isinstance(val, bool) or not isinstance(val, int) or not (100 <= val <= 20000):
+                    raise ServiceError("default_words 必须为 100-20000 的整数", 400)
+                saved["writing"]["default_words"] = val
+            if "max_attempts" in wr:
+                val = wr["max_attempts"]
+                if isinstance(val, bool) or not isinstance(val, int) or not (1 <= val <= 10):
+                    raise ServiceError("max_attempts 必须为 1-10 的整数", 400)
+                saved["writing"]["max_attempts"] = val
 
-    # 端口/批次大小（重启后生效）
-    # 2026-11-29：此前这里写着「仅记录」——因为 config 的两个解析函数只读
-    # 参数与环境变量，从不看 settings.json，写了等于没写。现在 config 补上了
-    # settings.json 回退，这两项才真的「重启后生效」。改动优先级：
-    #   命令行参数 > 环境变量 > settings.json > 默认值
-    if "port" in updates:
-        val = updates["port"]
-        if isinstance(val, bool) or not isinstance(val, int) or not (1 <= val <= 65535):
-            raise ServiceError("port 必须为 1-65535 的整数", 400)
-        saved["port"] = val
-    if "batch_size" in updates:
-        val = updates["batch_size"]
-        if isinstance(val, bool) or not isinstance(val, int) or not (100 <= val <= 100000):
-            raise ServiceError("batch_size 必须为 100-100000 的整数", 400)
-        saved["batch_size"] = val
+        # 端口/批次大小（重启后生效）
+        # 2026-11-29：此前这里写着「仅记录」——因为 config 的两个解析函数只读
+        # 参数与环境变量，从不看 settings.json，写了等于没写。现在 config 补上了
+        # settings.json 回退，这两项才真的「重启后生效」。改动优先级：
+        #   命令行参数 > 环境变量 > settings.json > 默认值
+        if "port" in updates:
+            val = updates["port"]
+            if isinstance(val, bool) or not isinstance(val, int) or not (1 <= val <= 65535):
+                raise ServiceError("port 必须为 1-65535 的整数", 400)
+            saved["port"] = val
+        if "batch_size" in updates:
+            val = updates["batch_size"]
+            if isinstance(val, bool) or not isinstance(val, int) or not (100 <= val <= 100000):
+                raise ServiceError("batch_size 必须为 100-100000 的整数", 400)
+            saved["batch_size"] = val
 
-    # 界面模式（simple/advanced）：前端 localStorage 为主存，后端为跨端备份。
-    if "ui" in updates:
-        ui = updates["ui"]
-        if not isinstance(ui, dict):
-            raise ServiceError("ui 必须为对象", 400)
-        if "mode" in ui:
-            val = ui["mode"]
-            if val not in ("simple", "advanced"):
-                raise ServiceError("ui.mode 必须为 simple 或 advanced", 400)
-            saved.setdefault("ui", {})
-            saved["ui"]["mode"] = val
+        # 界面模式（simple/advanced）：前端 localStorage 为主存，后端为跨端备份。
+        if "ui" in updates:
+            ui = updates["ui"]
+            if not isinstance(ui, dict):
+                raise ServiceError("ui 必须为对象", 400)
+            if "mode" in ui:
+                val = ui["mode"]
+                if val not in ("simple", "advanced"):
+                    raise ServiceError("ui.mode 必须为 simple 或 advanced", 400)
+                if not isinstance(saved.get("ui"), dict):
+                    saved["ui"] = {}
+                saved["ui"]["mode"] = val
 
-    _save_settings_file(saved)
-    return get_settings()
+        _save_settings_file(saved)
+        return get_settings()
 
 
 def reset_settings() -> dict[str, Any]:
     """重置设置为默认值（删除 settings.json）。"""
-    path = _settings_file()
-    if path.is_file():
-        path.unlink()
-    return get_settings()
+    with _SETTINGS_LOCK:
+        path = _settings_file()
+        if path.is_file():
+            path.unlink()
+        return get_settings()

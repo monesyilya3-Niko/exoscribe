@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import shutil
@@ -64,6 +65,7 @@ _MIN_PASSWORD_LEN = 8
 _STARTED_AT = time.time()
 
 _lock = threading.RLock()
+_audit_lock = threading.Lock()
 # session_id -> {"username": str, "created_at": float, "expires_at": float, "ip": str}
 _sessions: dict[str, dict[str, Any]] = {}
 # ip -> {"count": int, "locked_until": float}
@@ -172,9 +174,13 @@ def _load_admin() -> dict[str, Any] | None:
 def _save_admin(data: dict[str, Any]) -> None:
     fp = _admin_file()
     fp.parent.mkdir(parents=True, exist_ok=True)
-    tmp = fp.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(fp)
+    tmp = fp.with_name(f"{fp.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, fp)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def ensure_initialized() -> str | None:
@@ -426,13 +432,14 @@ def audit(username: str, ip: str, action: str, detail: str = "") -> None:
     try:
         fp = _audit_file()
         fp.parent.mkdir(parents=True, exist_ok=True)
-        _maybe_rotate_audit(fp)
         line = json.dumps({
             "ts": _utcnow_iso(), "username": username, "ip": ip,
             "action": action, "detail": detail,
         }, ensure_ascii=False)
-        with fp.open("a", encoding="utf-8") as f:
-            f.write(line + "\n")
+        with _audit_lock:
+            _maybe_rotate_audit(fp)
+            with fp.open("a", encoding="utf-8") as f:
+                f.write(line + "\n")
     except Exception as e:
         # 审计写失败不阻断业务，但必须可见：打到 stderr 进服务日志
         print(f"[admin-audit] 写入失败 ({action}): {e}", file=sys.stderr)
@@ -586,16 +593,8 @@ def _tail_lines(fp: Path, n: int) -> list[str]:
 # ---------------------------------------------------------------------------
 
 def _dir_size(path: Path) -> int:
-    total = 0
-    if not path.is_dir():
-        return 0
-    for p in path.rglob("*"):
-        try:
-            if p.is_file():
-                total += p.stat().st_size
-        except OSError:
-            continue
-    return total
+    from .system_service import _scan_dir_size
+    return _scan_dir_size(path)
 
 
 def get_dashboard() -> dict[str, Any]:

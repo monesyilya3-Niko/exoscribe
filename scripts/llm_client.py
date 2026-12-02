@@ -15,6 +15,7 @@
 import json
 import os
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -259,8 +260,15 @@ def save_models(cfg: dict):
     """写模型配置到**用户目录**（配置属于用户数据，不进程序目录）。"""
     d = user_config_dir()
     d.mkdir(parents=True, exist_ok=True)
-    with open(d / "models.json", "w", encoding="utf-8") as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    target = d / "models.json"
+    tmp = d / f"models.json.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, target)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def load_secrets() -> dict:

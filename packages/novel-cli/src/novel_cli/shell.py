@@ -183,12 +183,14 @@ def run_shell(
                     print(_SHELL_HELP)
                     continue
 
-            if tokens[0] in ("novel", "exoscribe"):
+            head_raw = tokens[0].lower()
+            if head_raw in ("novel", "exoscribe"):
                 tokens = tokens[1:]
                 if not tokens:
                     continue
+                head_raw = tokens[0].lower()
 
-            if tokens[0] in ("shell", "mcp"):
+            if head_raw in ("shell", "mcp"):
                 print(f"已在交互终端内，不支持嵌套执行 `{tokens[0]}`。", file=sys.stderr)
                 continue
 
@@ -198,13 +200,21 @@ def run_shell(
                 dispatch_argv(argv)
             except SystemExit:
                 pass
-            if tokens[0] in ("models", "serve", "stop"):
+            if head_raw in ("models", "serve", "stop"):
                 try:
-                    cur_info = resolve_service_info(args, root) if info is None or tokens[0] in ("serve", "stop") else info
+                    cur_info = (
+                        resolve_service_info(args, root)
+                        if info is None or head_raw in ("serve", "stop")
+                        else info
+                    )
                     info = cur_info
                     mode_label = _probe_mode(cur_info, args)
                 except CommandError:
+                    info = None
                     mode_label = "offline"
+                    if head_raw == "stop":
+                        started_by_us = False
+                        started_pid = None
     finally:
         if started_by_us and not keep_alive:
             try:

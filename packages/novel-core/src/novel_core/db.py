@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import os
 import sqlite3
 import threading
 from collections.abc import Iterator
@@ -708,38 +709,57 @@ def backup_to(dst: Path) -> None:
     import shutil
 
     conn = get_conn()
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f"{dst.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    sidecars = (Path(str(tmp) + "-wal"), Path(str(tmp) + "-shm"))
     try:
-        conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
-        bak_conn = sqlite3.connect(str(dst))
         try:
-            conn.backup(bak_conn)
-        finally:
-            bak_conn.close()
-    except Exception:  # noqa: BLE001 — 连接异常时退化为文件拷贝
-        src = db_path()
-        if src.is_file():
-            # 复制主库 **与 WAL/SHM 边车文件**。只复制主库会丢数据：
-            # WAL 模式下新写入的表/数据可能整个还在 -wal 里，裸 copy2 得到的
-            # "备份"打开报 no such table（实测）。
-            #
-            # 注意：此处**不做** checkpoint。回退分支的触发条件本就是
-            # "连接/备份 API 异常"，此时库上很可能有其它连接持锁，
-            # 再尝试 wal_checkpoint(TRUNCATE) 会以 "database table is locked"
-            # 失败并污染错误路径（2026-10-12 实测：导致 migrate 的三个测试
-            # 在全量运行时报错）。直接连带边车文件复制即可——SQLite 打开
-            # 备份时能自行从 -wal 恢复出完整内容。
-            shutil.copy2(src, dst)
-            for suffix in ("-wal", "-shm"):
-                side = Path(str(src) + suffix)
-                if side.is_file():
+            conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
+            bak_conn = sqlite3.connect(str(tmp))
+            try:
+                conn.backup(bak_conn)
+            finally:
+                bak_conn.close()
+        except Exception:  # noqa: BLE001 — 连接异常时退化为文件拷贝
+            src = db_path()
+            if src.is_file():
+                # 复制主库 **与 WAL/SHM 边车文件**，并在临时副本上合并 WAL 后再校验与原子替换，
+                # 防止失败/损坏的备份残留为正式的 index.db.bak-* 文件。
+                shutil.copy2(src, tmp)
+                for suffix in ("-wal", "-shm"):
+                    side = Path(str(src) + suffix)
+                    if side.is_file():
+                        try:
+                            shutil.copy2(side, Path(str(tmp) + suffix))
+                        except OSError:
+                            continue
+                if any(s.is_file() for s in sidecars):
                     try:
-                        shutil.copy2(side, Path(str(dst) + suffix))
+                        ckpt_conn = sqlite3.connect(str(tmp))
+                        try:
+                            ckpt_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                        finally:
+                            ckpt_conn.close()
+                    except sqlite3.Error:
+                        pass
+                for side in sidecars:
+                    try:
+                        side.unlink(missing_ok=True)
                     except OSError:
-                        # 边车文件可能正被其它连接持有（Windows 独占），
-                        # 复制失败不致命：主库+已复制的部分仍可打开。
-                        continue
-    # 验证备份可用：损坏的备份比没有备份更危险（恢复时才发现）。
-    _verify_backup(dst)
+                        pass
+        # 验证备份可用后再原子落位：损坏的备份绝不覆盖或残留在正式路径。
+        _verify_backup(tmp)
+        os.replace(tmp, dst)
+    finally:
+        for side in sidecars:
+            try:
+                side.unlink(missing_ok=True)
+            except OSError:
+                pass
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _verify_backup(dst: Path) -> None:

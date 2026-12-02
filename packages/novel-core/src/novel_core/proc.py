@@ -36,7 +36,7 @@ def win_pid_is_alive(pid: int) -> bool | None:
     ERROR_ACCESS_DENIED = 5
 
     try:
-        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     except (AttributeError, OSError):
         return None
 
@@ -64,7 +64,7 @@ def win_pid_is_alive(pid: int) -> bool | None:
 
 def pid_is_alive(pid: int) -> bool:
     """判断 pid 对应进程是否存活（跨平台，仅标准库）。"""
-    if pid <= 0:
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
         return False
     if os.name == "nt":
         probed = win_pid_is_alive(pid)

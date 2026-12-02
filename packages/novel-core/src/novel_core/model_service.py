@@ -21,7 +21,7 @@ def _model_has_key(secrets: dict[str, Any], model_id: str, model: dict[str, Any]
     if secrets.get(model_id):
         return True
     env_name = model.get("api_key_env")
-    return bool(env_name and os.environ.get(env_name))
+    return bool(isinstance(env_name, str) and env_name and os.environ.get(env_name))
 
 
 def _validate_model_id(model_id: str) -> str:
@@ -86,6 +86,50 @@ def _validate_optional_api_key(value: Any) -> str:
     if not isinstance(value, str):
         raise ServiceError("api_key 必须为字符串", 400)
     return value.strip()
+
+
+def _validate_optional_str(value: Any, field: str) -> str:
+    """校验可选文本字段：None 视为空串；非字符串抛 400。"""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ServiceError(f"{field} 必须为字符串", 400)
+    return value.strip()
+
+
+def _validate_context_window(value: Any) -> int | None:
+    """校验可选 context_window：None/空串清空；否则必须为正整数（拒绝 bool/负数/非整数）。"""
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        raise ServiceError("context_window 必须为正整数", 400)
+    if isinstance(value, float):
+        if not value.is_integer():
+            raise ServiceError("context_window 必须为正整数", 400)
+        value = int(value)
+    if not isinstance(value, int) or not (1 <= value <= 10_000_000):
+        raise ServiceError("context_window 必须为 1–10000000 的正整数", 400)
+    return value
+
+
+def _validate_extra_headers(value: Any) -> dict[str, str]:
+    """校验自定义 HTTP 头：必须为 str->str 映射且禁止控制字符（防头注入）。"""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ServiceError("extra_headers 必须为 JSON 对象", 400)
+    cleaned: dict[str, str] = {}
+    for raw_k, raw_v in value.items():
+        if not isinstance(raw_k, str) or not raw_k.strip():
+            raise ServiceError("extra_headers 的键必须为非空字符串", 400)
+        if not isinstance(raw_v, str):
+            raise ServiceError(f"extra_headers[{raw_k!r}] 的值必须为字符串", 400)
+        if any(bad in raw_k for bad in ("\r", "\n", "\x00")) or any(
+            bad in raw_v for bad in ("\r", "\n", "\x00")
+        ):
+            raise ServiceError(f"extra_headers[{raw_k!r}] 含非法控制字符", 400)
+        cleaned[raw_k.strip()] = raw_v
+    return cleaned
 
 
 def list_models() -> dict[str, Any]:
@@ -167,8 +211,7 @@ def add_model(body: dict[str, Any]) -> dict[str, Any]:
         not isinstance(raw_roles, list) or not all(isinstance(r, str) for r in raw_roles)
     ):
         raise ServiceError("roles 必须为字符串数组", 400)
-    if "extra_headers" in body and body["extra_headers"] is not None and not isinstance(body["extra_headers"], dict):
-        raise ServiceError("extra_headers 必须为 JSON 对象", 400)
+    extra_headers = _validate_extra_headers(body.get("extra_headers"))
 
     cfg = engine_adapter.models_load()
 
@@ -186,11 +229,17 @@ def add_model(body: dict[str, Any]) -> dict[str, Any]:
     }
 
     # 可选字段
-    for opt in ("api_key_env", "context_window", "note", "anthropic_version"):
-        if body.get(opt):
-            model_entry[opt] = body[opt]
-    if body.get("extra_headers") and isinstance(body["extra_headers"], dict):
-        model_entry["extra_headers"] = body["extra_headers"]
+    for opt in ("api_key_env", "note", "anthropic_version"):
+        if opt in body and body[opt] is not None:
+            val = _validate_optional_str(body[opt], opt)
+            if val:
+                model_entry[opt] = val
+    if "context_window" in body and body["context_window"] is not None:
+        cw = _validate_context_window(body["context_window"])
+        if cw is not None:
+            model_entry["context_window"] = cw
+    if extra_headers:
+        model_entry["extra_headers"] = extra_headers
 
     cfg.setdefault("models", {})[mid] = model_entry
     engine_adapter.models_save(cfg)
@@ -242,17 +291,23 @@ def update_model(model_id: str, body: dict[str, Any]) -> dict[str, Any]:
         m["json_mode"] = bool(body["json_mode"])
     if "timeout" in body:
         m["timeout"] = _validate_timeout(body["timeout"])
-    for opt in ("api_key_env", "context_window", "note", "anthropic_version"):
+    for opt in ("api_key_env", "note", "anthropic_version"):
         if opt in body:
-            if body[opt]:
-                m[opt] = body[opt]
+            val = _validate_optional_str(body[opt], opt)
+            if val:
+                m[opt] = val
             else:
                 m.pop(opt, None)
+    if "context_window" in body:
+        cw = _validate_context_window(body["context_window"])
+        if cw is not None:
+            m["context_window"] = cw
+        else:
+            m.pop("context_window", None)
     if "extra_headers" in body:
-        if body["extra_headers"] is not None and not isinstance(body["extra_headers"], dict):
-            raise ServiceError("extra_headers 必须为 JSON 对象", 400)
-        if body["extra_headers"]:
-            m["extra_headers"] = body["extra_headers"]
+        extra_headers = _validate_extra_headers(body["extra_headers"])
+        if extra_headers:
+            m["extra_headers"] = extra_headers
         else:
             m.pop("extra_headers", None)
 

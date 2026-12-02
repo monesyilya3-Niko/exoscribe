@@ -41,9 +41,19 @@ def _make_blob(data: bytes) -> _DATA_BLOB:
     return _DATA_BLOB(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
 
 
+def _win_dpapi_libs():
+    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
+    return crypt32, kernel32
+
+
 def _dpapi_protect(data: bytes) -> bytes:
+    crypt32, kernel32 = _win_dpapi_libs()
     out = _DATA_BLOB()
-    ok = ctypes.windll.crypt32.CryptProtectData(
+    ctypes.set_last_error(0)
+    ok = crypt32.CryptProtectData(
         ctypes.byref(_make_blob(data)),      # pDataIn
         None,                                # szDataDescr
         None,                                # pOptionalEntropy
@@ -53,16 +63,18 @@ def _dpapi_protect(data: bytes) -> bytes:
         ctypes.byref(out),                   # pDataOut
     )
     if not ok:
-        raise OSError(f"CryptProtectData 失败（err={ctypes.GetLastError()}）")
+        raise OSError(f"CryptProtectData 失败（err={ctypes.get_last_error()}）")
     try:
         return ctypes.string_at(out.pbData, out.cbData)
     finally:
-        ctypes.windll.kernel32.LocalFree(out.pbData)
+        kernel32.LocalFree(out.pbData)
 
 
 def _dpapi_unprotect(blob: bytes) -> bytes:
+    crypt32, kernel32 = _win_dpapi_libs()
     out = _DATA_BLOB()
-    ok = ctypes.windll.crypt32.CryptUnprotectData(
+    ctypes.set_last_error(0)
+    ok = crypt32.CryptUnprotectData(
         ctypes.byref(_make_blob(blob)),
         None,
         None,
@@ -72,12 +84,12 @@ def _dpapi_unprotect(blob: bytes) -> bytes:
         ctypes.byref(out),
     )
     if not ok:
-        raise OSError(f"CryptUnprotectData 失败（err={ctypes.GetLastError()}）——"
+        raise OSError(f"CryptUnprotectData 失败（err={ctypes.get_last_error()}）——"
                       "密文可能来自其他用户/机器")
     try:
         return ctypes.string_at(out.pbData, out.cbData)
     finally:
-        ctypes.windll.kernel32.LocalFree(out.pbData)
+        kernel32.LocalFree(out.pbData)
 
 
 def _is_windows() -> bool:

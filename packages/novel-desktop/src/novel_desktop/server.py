@@ -72,7 +72,12 @@ def write_service_file(host: str, port: int, *, token: str,
         from novel_core import __version__ as core_version
     except Exception:  # noqa: BLE001
         core_version = ""
-    managed = (managed_by or os.environ.get("NOVEL_LAB_MANAGED_BY") or "server").strip()
+    managed = (
+        managed_by
+        or os.environ.get("EXOSCRIBE_MANAGED_BY")
+        or os.environ.get("NOVEL_LAB_MANAGED_BY")
+        or "server"
+    ).strip()
     payload = {
         "pid": os.getpid(),
         "host": host,
@@ -364,7 +369,7 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001
             # 安全：异常原文只记服务端日志（含堆栈），不返回给前端，
             # 避免路径/SQL 等内部细节泄漏。
-            _log.exception("请求处理异常: %s %s", self.command, self.path)
+            _log.exception("请求处理异常: %s %s", self.command, _mask_sensitive_query(self.path))
             self._send_json(router.err(500, "内部错误，请稍后重试"), 500)
             return
 
@@ -401,7 +406,7 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001
             # 安全：异常原文只记服务端日志（含堆栈），不返回给前端，
             # 避免路径/SQL 等内部细节泄漏。
-            _log.exception("请求处理异常: %s %s", self.command, self.path)
+            _log.exception("请求处理异常: %s %s", self.command, _mask_sensitive_query(self.path))
             self._send_json(router.err(500, "内部错误，请稍后重试"), 500)
 
     def do_PUT(self) -> None:
@@ -424,7 +429,7 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001
             # 安全：异常原文只记服务端日志（含堆栈），不返回给前端，
             # 避免路径/SQL 等内部细节泄漏。
-            _log.exception("请求处理异常: %s %s", self.command, self.path)
+            _log.exception("请求处理异常: %s %s", self.command, _mask_sensitive_query(self.path))
             self._send_json(router.err(500, "内部错误，请稍后重试"), 500)
 
     def do_DELETE(self) -> None:
@@ -446,7 +451,7 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001
             # 安全：异常原文只记服务端日志（含堆栈），不返回给前端，
             # 避免路径/SQL 等内部细节泄漏。
-            _log.exception("请求处理异常: %s %s", self.command, self.path)
+            _log.exception("请求处理异常: %s %s", self.command, _mask_sensitive_query(self.path))
             self._send_json(router.err(500, "内部错误，请稍后重试"), 500)
 
     def do_OPTIONS(self) -> None:
@@ -488,7 +493,7 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001
             # 安全：异常原文只记服务端日志（含堆栈），不返回给前端，
             # 避免路径/SQL 等内部细节泄漏。
-            _log.exception("请求处理异常: %s %s", self.command, self.path)
+            _log.exception("请求处理异常: %s %s", self.command, _mask_sensitive_query(self.path))
             self._send_json(router.err(500, "内部错误，请稍后重试"), 500)
             return
         self._send_json(
@@ -563,7 +568,7 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001
             # 安全：异常原文只记服务端日志（含堆栈），不返回给前端，
             # 避免路径/SQL 等内部细节泄漏。
-            _log.exception("请求处理异常: %s %s", self.command, self.path)
+            _log.exception("请求处理异常: %s %s", self.command, _mask_sensitive_query(self.path))
             self._send_json(router.err(500, "内部错误，请稍后重试"), 500)
 
     def _send_security_headers(self) -> None:
