@@ -84,7 +84,7 @@ def write_service_file(host: str, port: int, *, token: str,
         "started_at": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
         "version": core_version,
     }
-    tmp = path.with_suffix(".json.tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)  # 原子替换，避免 CLI 读到半个文件
     try:
@@ -95,8 +95,24 @@ def write_service_file(host: str, port: int, *, token: str,
 
 
 def clear_service_file() -> None:
+    path = _service_file_path()
     try:
-        _service_file_path().unlink(missing_ok=True)
+        if path.is_file():
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                pid = raw.get("pid")
+                if (
+                    isinstance(pid, int)
+                    and not isinstance(pid, bool)
+                    and pid > 0
+                    and pid != os.getpid()
+                    and _pid_is_alive(pid)
+                ):
+                    return
+    except (OSError, ValueError, TypeError):
+        pass
+    try:
+        path.unlink(missing_ok=True)
     except OSError:
         pass
 
@@ -1078,7 +1094,8 @@ class GuiServer:
         # 显示真实端口。不能只读 config：端口被占用时会自动 +1，配置值与实际值不同，
         # 用户照着配置值去连就会连到别的进程。
         managed_by = (
-            os.environ.get("NOVEL_LAB_MANAGED_BY")
+            os.environ.get("EXOSCRIBE_MANAGED_BY")
+            or os.environ.get("NOVEL_LAB_MANAGED_BY")
             or ("desktop" if self.handshake_token else "server")
         ).strip()
         router.RUNTIME.update({

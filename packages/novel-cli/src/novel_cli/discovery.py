@@ -52,6 +52,7 @@ class ServiceInfo:
     token: str = ""
     auth_header: str = "X-Auth-Token"
     managed_by: str = ""
+    scheme: str = "http"
 
     @property
     def base_url(self) -> str:
@@ -60,7 +61,8 @@ class ServiceInfo:
             host = "127.0.0.1"
         if ":" in host and not host.startswith("["):
             host = f"[{host}]"
-        return f"http://{host}:{self.port}"
+        scheme = (self.scheme or "http").lower()
+        return f"{scheme}://{host}:{self.port}"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -85,17 +87,34 @@ def pid_alive(pid: int | None) -> bool:
     if not pid or pid <= 0:
         return False
     if sys.platform == "win32":
-        # Windows 下 os.kill(pid, 0) 会直接杀进程，必须用 OpenProcess 探测
+        # Windows 下 os.kill(pid, 0) 会直接杀进程，必须用 OpenProcess + GetExitCodeProcess 探测
         try:
             import ctypes
+            from ctypes import wintypes
 
-            process_query_limited_information = 0x1000
-            handle = ctypes.windll.kernel32.OpenProcess(
-                process_query_limited_information, False, int(pid))
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            STILL_ACTIVE = 259
+            ERROR_ACCESS_DENIED = 5
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+            kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+            kernel32.CloseHandle.restype = wintypes.BOOL
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+            ctypes.set_last_error(0)
+            handle = kernel32.OpenProcess(
+                PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
             if not handle:
-                return False
-            ctypes.windll.kernel32.CloseHandle(handle)
-            return True
+                return ctypes.get_last_error() == ERROR_ACCESS_DENIED
+            try:
+                code = wintypes.DWORD(0)
+                if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                    return False
+                return code.value == STILL_ACTIVE
+            finally:
+                kernel32.CloseHandle(handle)
         except Exception:  # noqa: BLE001 - 探测失败按"不存活"处理更安全
             return False
     try:
@@ -119,7 +138,7 @@ def pid_alive(pid: int | None) -> bool:
 def write_service(root: Path, info: ServiceInfo) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     path = service_path(root)
-    tmp = path.with_suffix(".json.tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(info.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)  # 原子替换：避免 CLI 读到半个文件
     return path
@@ -175,7 +194,7 @@ def discover(
         parsed = urlparse(base_url if "://" in base_url else f"http://{base_url}")
         host = parsed.hostname or "127.0.0.1"
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
-        return ServiceInfo(host=host, port=port), ""
+        return ServiceInfo(host=host, port=port, scheme=parsed.scheme or "http"), ""
 
     info = read_service(root)
     if info is None:

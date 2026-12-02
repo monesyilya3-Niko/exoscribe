@@ -4,6 +4,8 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
+import shlex
 import shutil
 import sys
 import time
@@ -135,6 +137,9 @@ MCP_TOOL_NAMES: list[str] = [
     "novel_writing_read_chapter",
     "novel_writing_export",
     "novel_words_count",
+    "novel_book_info",
+    "novel_asset_get",
+    "novel_writing_create_project",
 ]
 
 MCP_RESOURCE_URIS: list[str] = [
@@ -143,6 +148,12 @@ MCP_RESOURCE_URIS: list[str] = [
     "novel://books",
     "novel://projects",
     "novel://capabilities",
+]
+
+MCP_RESOURCE_TEMPLATES: list[str] = [
+    "novel://book/{book_id}",
+    "novel://project/{project}/chapters",
+    "novel://asset/{kind}/{asset_id}",
 ]
 
 MCP_PROMPT_NAMES: list[str] = [
@@ -579,6 +590,7 @@ def cmd_capabilities(args, root: Path) -> tuple[Any, dict[str, Any]]:
         "commands": CLI_COMMAND_CATALOG,
         "mcp_tools": MCP_TOOL_NAMES,
         "mcp_resources": MCP_RESOURCE_URIS,
+        "mcp_resource_templates": MCP_RESOURCE_TEMPLATES,
         "mcp_prompts": MCP_PROMPT_NAMES,
     }, {}
 
@@ -687,6 +699,21 @@ def _detect_novel_executable() -> tuple[str | None, bool]:
     return None, False
 
 
+_TOML_BARE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def _toml_key(key: str) -> str:
+    return key if _TOML_BARE_KEY_RE.fullmatch(key) else json.dumps(key, ensure_ascii=False)
+
+
+def _shell_quote(value: str) -> str:
+    if sys.platform == "win32":
+        if not value or any(ch.isspace() or ch in ('"', "'", "&", "|", "<", ">", "^", "%") for ch in value):
+            return '"' + value.replace('"', '\\"') + '"'
+        return value
+    return shlex.quote(value)
+
+
 def build_mcp_client_config(
     *,
     client_kind: str = "generic",
@@ -731,24 +758,25 @@ def build_mcp_client_config(
         server_entry["env"] = env_map
     config_json = {"mcpServers": {entry_name: server_entry}}
 
+    toml_key = _toml_key(entry_name)
     toml_lines = [
-        f"[mcp_servers.{entry_name}]",
+        f"[mcp_servers.{toml_key}]",
         f"command = {json.dumps(cmd, ensure_ascii=False)}",
         f"args = {json.dumps(mcp_args, ensure_ascii=False)}",
     ]
     if env_map:
         toml_lines.append("")
-        toml_lines.append(f"[mcp_servers.{entry_name}.env]")
+        toml_lines.append(f"[mcp_servers.{toml_key}.env]")
         for k, v in env_map.items():
-            toml_lines.append(f"{k} = {json.dumps(v, ensure_ascii=False)}")
+            toml_lines.append(f"{_toml_key(k)} = {json.dumps(v, ensure_ascii=False)}")
     toml_snippet = "\n".join(toml_lines) + "\n"
 
     env_flags = "".join(
-        f" -e {k}={json.dumps(v, ensure_ascii=False)}"
+        f" -e {k}={_shell_quote(v)}"
         for k, v in env_map.items()
     )
-    arg_str = " ".join(json.dumps(a, ensure_ascii=False) for a in [cmd, *mcp_args])
-    claude_cli_command = f"claude mcp add {entry_name}{env_flags} -- {arg_str}"
+    arg_str = " ".join(_shell_quote(a) for a in [cmd, *mcp_args])
+    claude_cli_command = f"claude mcp add {_shell_quote(entry_name)}{env_flags} -- {arg_str}"
 
     if client_kind == "codex":
         rendered = toml_snippet.rstrip()

@@ -111,6 +111,7 @@ def resolve_service_info(args, root: Path) -> ServiceInfo:
         return ServiceInfo(
             host=parsed.hostname or "127.0.0.1",
             port=parsed.port or (443 if parsed.scheme == "https" else 80),
+            scheme=parsed.scheme or "http",
         )
     stale_cleanup(root)
     info = read_service(root)

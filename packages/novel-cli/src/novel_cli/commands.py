@@ -155,7 +155,24 @@ def cmd_doctor(args, root: Path) -> tuple[Any, dict[str, Any]]:
     add("python", sys.version_info >= (3, 10), f"{sys.version.split()[0]}")
     repo = find_repo_root()
     add("repo_root", repo is not None, str(repo) if repo else "未找到项目根")
-    found_bins = [p for p in (shutil.which("exoscribe"), shutil.which("novel")) if p]
+    seen_bins: set[str] = set()
+    found_bins: list[str] = []
+    for alias in ("exoscribe", "novel"):
+        which_path = shutil.which(alias)
+        if which_path:
+            norm = os.path.normcase(str(Path(which_path).resolve()))
+            if norm not in seen_bins:
+                seen_bins.add(norm)
+                found_bins.append(which_path)
+    bin_dir = Path(sys.executable).resolve().parent
+    for alias in ("exoscribe", "novel"):
+        exe_name = f"{alias}.exe" if sys.platform == "win32" else alias
+        venv_exe = bin_dir / exe_name
+        if venv_exe.is_file():
+            norm = os.path.normcase(str(venv_exe.resolve()))
+            if norm not in seen_bins:
+                seen_bins.add(norm)
+                found_bins.append(str(venv_exe))
     add(
         "cli_executables",
         bool(found_bins),

@@ -165,11 +165,15 @@ def start_detached_service(
     env["XUAN_DATA_DIR"] = str(root)
     env["NOVEL_LAB_DATA_DIR"] = str(root)
     env["EXOSCRIBE_DATA_DIR"] = str(root)
+    env["EXOSCRIBE_HOST"] = actual_host
     env["NOVEL_LAB_HOST"] = actual_host
+    env["EXOSCRIBE_MANAGED_BY"] = managed_by
     env["NOVEL_LAB_MANAGED_BY"] = managed_by
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     if repo is not None:
+        env["EXOSCRIBE_HOME"] = str(repo)
+        env["NOVEL_LAB_HOME"] = str(repo)
         extra_paths = [
             repo / "packages" / "novel-core" / "src",
             repo / "packages" / "novel-desktop" / "src",

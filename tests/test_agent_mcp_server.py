@@ -25,6 +25,7 @@ import _isolation  # noqa: E402
 
 from novel_cli.domain_commands import (  # noqa: E402
     MCP_PROMPT_NAMES,
+    MCP_RESOURCE_TEMPLATES,
     MCP_RESOURCE_URIS,
     MCP_TOOL_NAMES,
 )
@@ -669,6 +670,204 @@ class TestAgentMcpServer(unittest.TestCase):
             self.assertTrue(by_id2[err_id]["result"]["isError"], f"id={err_id} 应触发参数校验错误: {by_id2[err_id]}")
 
         self.assertEqual(by_id2[21]["result"], {})
+
+    def test_resource_templates_new_tools_and_epub_shunn_export(self):
+        """验证 resources/templates/list、3 个新工具、epub/shunn 导出与 LSP 越界帧恢复。"""
+        book_fp = self._tmp / "mcp_tmpl_book.txt"
+        book_fp.write_text(
+            "\n\n".join(f"第{i}章 霜钟\n\n风雪夜归人，孤灯照长阶。" * 25 for i in range(1, 6)),
+            encoding="utf-8",
+        )
+        epub_out = self._tmp / "exports" / "mcp_tmpl_proj.epub"
+
+        setup_reqs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+            {"jsonrpc": "2.0", "id": 2, "method": "resources/templates/list"},
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "novel_import_book", "arguments": {"path": str(book_fp)}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {"name": "novel_assets_list", "arguments": {"kind": "voice", "limit": 1}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {"name": "novel_writing_create_project", "arguments": {"name": "mcp_tmpl_proj"}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "tools/call",
+                "params": {
+                    "name": "novel_writing_save_chapter",
+                    "arguments": {
+                        "project": "mcp_tmpl_proj",
+                        "chapter_no": 1,
+                        "title": "第1章 雪夜",
+                        "content": "风雪夜归人，孤灯照长阶。\n\n推门入室。",
+                    },
+                },
+            },
+        ]
+        stdin1 = "\n".join(json.dumps(r, ensure_ascii=False) for r in setup_reqs).encode("utf-8") + b"\n"
+        rc1, out1, err1 = self._run_mcp(stdin1)
+        self.assertEqual(rc1, 0, err1)
+        by_id1 = {json.loads(ln)["id"]: json.loads(ln) for ln in out1.decode("utf-8").splitlines() if ln.strip()}
+
+        tmpls = by_id1[2]["result"]["resourceTemplates"]
+        self.assertEqual([t["uriTemplate"] for t in tmpls], MCP_RESOURCE_TEMPLATES)
+
+        for rid in (3, 4, 5, 6):
+            self.assertFalse(by_id1[rid]["result"]["isError"], f"setup id={rid} failed: {by_id1[rid]}")
+
+        bid = json.loads(by_id1[3]["result"]["content"][0]["text"])["book_id"]
+        first_asset = json.loads(by_id1[4]["result"]["content"][0]["text"])["items"][0]
+        kind = str(first_asset.get("kind") or "voice")
+        aid = str(first_asset.get("id") or first_asset.get("asset_id"))
+
+        reqs = [
+            {
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "tools/call",
+                "params": {"name": "novel_book_info", "arguments": {"book_id": bid}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": {"name": "novel_asset_get", "arguments": {"kind": kind, "asset_id": aid}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 12,
+                "method": "tools/call",
+                "params": {
+                    "name": "novel_writing_export",
+                    "arguments": {"project": "mcp_tmpl_proj", "format": "epub", "out_path": str(epub_out)},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 13,
+                "method": "tools/call",
+                "params": {
+                    "name": "novel_writing_export",
+                    "arguments": {"project": "mcp_tmpl_proj", "format": "shunn"},
+                },
+            },
+            {"jsonrpc": "2.0", "id": 14, "method": "resources/read", "params": {"uri": f"novel://book/{bid}"}},
+            {"jsonrpc": "2.0", "id": 15, "method": "resources/read", "params": {"uri": "novel://project/mcp_tmpl_proj/chapters"}},
+            {"jsonrpc": "2.0", "id": 16, "method": "resources/read", "params": {"uri": f"novel://asset/{kind}/{aid}"}},
+            {"jsonrpc": "2.0", "id": 17, "method": "resources/read", "params": {"uri": "novel://book/"}},
+        ]
+        stdin2 = "\n".join(json.dumps(r, ensure_ascii=False) for r in reqs).encode("utf-8") + b"\n"
+        rc2, out2, err2 = self._run_mcp(stdin2)
+        self.assertEqual(rc2, 0, err2)
+        by_id2 = {json.loads(ln)["id"]: json.loads(ln) for ln in out2.decode("utf-8").splitlines() if ln.strip()}
+
+        for ok_id in (10, 11, 12, 13):
+            self.assertFalse(by_id2[ok_id]["result"]["isError"], f"id={ok_id} failed: {by_id2[ok_id]}")
+
+        binfo = json.loads(by_id2[10]["result"]["content"][0]["text"])
+        self.assertEqual(binfo.get("book_id"), bid)
+        self.assertIn("chapters", binfo)
+
+        epub_res = json.loads(by_id2[12]["result"]["content"][0]["text"])
+        self.assertEqual(epub_res["saved_to"], str(epub_out.resolve()))
+        self.assertTrue(epub_out.read_bytes().startswith(b"PK\x03\x04"))
+
+        shunn_res = json.loads(by_id2[13]["result"]["content"][0]["text"])
+        self.assertIn("风雪夜归人", shunn_res.get("content", ""))
+
+        r_book = json.loads(by_id2[14]["result"]["contents"][0]["text"])
+        self.assertIn("chapters", r_book)
+        self.assertIn("第1章 雪夜", by_id2[15]["result"]["contents"][0]["text"])
+        self.assertTrue(json.loads(by_id2[16]["result"]["contents"][0]["text"]))
+        self.assertEqual(by_id2[17]["error"]["code"], -32602)
+
+        # 验证超限 Content-Length 头返回 -32700 且进程不退出、后续 LSP 消息继续正常响应
+        bad_then_ping = (
+            b"Content-Length: 99999999\r\n\r\n"
+            + _lsp_frame({"jsonrpc": "2.0", "id": 99, "method": "ping"})
+        )
+        rc3, out3, err3 = self._run_mcp(bad_then_ping)
+        self.assertEqual(rc3, 0, err3)
+        first_line, rest_lsp = out3.split(b"\n", 1)
+        err_msg = json.loads(first_line.decode("utf-8"))
+        self.assertEqual(err_msg["error"]["code"], -32700)
+        lsp_msgs = _parse_lsp_stream(rest_lsp)
+        self.assertEqual(lsp_msgs, [{"jsonrpc": "2.0", "id": 99, "result": {}}])
+
+    def test_lsp_header_order_and_opt_pos_int_validation(self):
+        """验证 Content-Type 先于 Content-Length 的 LSP 帧与可选正整数严格校验。"""
+        ping1 = json.dumps({"jsonrpc": "2.0", "id": 201, "method": "ping"}).encode("utf-8")
+        frame1 = (
+            f"Content-Type: application/vscode-jsonrpc; charset=utf-8\r\n"
+            f"Content-Length: {len(ping1)}\r\n\r\n".encode("ascii")
+            + ping1
+        )
+        bad_hdr_only = b"Content-Type: application/json\r\n\r\n"
+        frame2 = _lsp_frame({"jsonrpc": "2.0", "id": 202, "method": "ping"})
+
+        rc, out, err = self._run_mcp(frame1 + bad_hdr_only + frame2)
+        self.assertEqual(rc, 0, err)
+
+        sep1 = out.index(b"\r\n\r\n")
+        len1 = int(out[:sep1].split(b":", 1)[1].strip())
+        msg1_end = sep1 + 4 + len1
+        msg1 = json.loads(out[sep1 + 4:msg1_end].decode("utf-8"))
+        self.assertEqual(msg1, {"jsonrpc": "2.0", "id": 201, "result": {}})
+
+        err_line, rest_lsp = out[msg1_end:].split(b"\n", 1)
+        err_obj = json.loads(err_line.decode("utf-8"))
+        self.assertEqual(err_obj["error"]["code"], -32700)
+        self.assertIn("Content-Length", err_obj["error"]["message"])
+        self.assertEqual(
+            _parse_lsp_stream(rest_lsp),
+            [{"jsonrpc": "2.0", "id": 202, "result": {}}],
+        )
+
+        bad_calls = [
+            {
+                "jsonrpc": "2.0",
+                "id": 210,
+                "method": "tools/call",
+                "params": {"name": "novel_assets_list", "arguments": {"limit": True}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 211,
+                "method": "tools/call",
+                "params": {
+                    "name": "novel_tension_analysis",
+                    "arguments": {"text": "风雪夜归人", "segments_count": 0},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 212,
+                "method": "tools/call",
+                "params": {
+                    "name": "novel_platform_diagnose",
+                    "arguments": {"platform_id": "qidian", "chapter_text": "风雪夜归人", "chapter_num": -1},
+                },
+            },
+        ]
+        stdin_bad = "\n".join(json.dumps(r, ensure_ascii=False) for r in bad_calls).encode("utf-8") + b"\n"
+        rc2, out2, err2 = self._run_mcp(stdin_bad)
+        self.assertEqual(rc2, 0, err2)
+        by_id = {json.loads(ln)["id"]: json.loads(ln) for ln in out2.decode("utf-8").splitlines() if ln.strip()}
+        for rid in (210, 211, 212):
+            self.assertTrue(by_id[rid]["result"]["isError"], by_id[rid])
+            self.assertIn("正整数", by_id[rid]["result"]["content"][0]["text"])
 
 
 if __name__ == "__main__":

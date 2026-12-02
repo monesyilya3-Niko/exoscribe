@@ -40,7 +40,7 @@
 
 | 文件 | 读者 | 内容 |
 |---|---|---|
-| [packages/novel-cli/README.md](../packages/novel-cli/README.md) | 外部终端 / MCP Agent | `exoscribe` / `novel` CLI（30 命令，四大板块）+ `mcp`（28 工具 / 5 资源 / 3 提示词）手册 |
+| [packages/novel-cli/README.md](../packages/novel-cli/README.md) | 外部终端 / MCP Agent | `exoscribe` / `novel` CLI（30 命令，四大板块）+ `mcp`（31 工具 / 5 资源 / 3 资源模板 / 3 提示词）手册 |
 | [docs/AGENT_API.md](docs/AGENT_API.md) | 外部桌面 Agent | HTTP RESTful API 完整手册 + Python SDK |
 | [docs/ARCHITECTURE_dual_product.md](docs/ARCHITECTURE_dual_product.md) | 架构与双产品设计 | 单仓三包架构（Agent 版 + 桌面版） |
 | [MODELS.md](MODELS.md) | 配置模型的人 | 支持的模型协议、参数、成本 |
@@ -140,7 +140,7 @@ When documents disagree, this is the precedence order:
 
 | File | Audience |
 |---|---|
-| [packages/novel-cli/README.md](../packages/novel-cli/README.md) | Terminal / MCP agents — `exoscribe` / `novel` CLI (30 commands, 4 pillars) & `mcp` (28 tools / 5 resources / 3 prompts) |
+| [packages/novel-cli/README.md](../packages/novel-cli/README.md) | Terminal / MCP agents — `exoscribe` / `novel` CLI (30 commands, 4 pillars) & `mcp` (31 tools / 5 resources / 3 resource templates / 3 prompts) |
 | [docs/AGENT_API.md](docs/AGENT_API.md) | External desktop agents — full HTTP API manual |
 | [docs/ARCHITECTURE_dual_product.md](docs/ARCHITECTURE_dual_product.md) | Dual-product monorepo architecture (Agent edition + Desktop edition) |
 | [MODELS.md](MODELS.md) | Model protocol support and pricing |

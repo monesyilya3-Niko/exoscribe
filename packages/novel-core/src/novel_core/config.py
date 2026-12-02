@@ -19,7 +19,7 @@ def _find_project_root(start: Path) -> Path:
     改为向上查找标记文件，文件搬到哪一层都能找到根；安装成独立包时用
     ``NOVEL_LAB_HOME`` 显式指定。
     """
-    env = os.environ.get("NOVEL_LAB_HOME")
+    env = os.environ.get("EXOSCRIBE_HOME") or os.environ.get("NOVEL_LAB_HOME")
     if env:
         candidate = Path(env).expanduser().resolve()
         if (candidate / "gui").is_dir() or (candidate / "pyproject.toml").is_file():
@@ -285,7 +285,7 @@ NOVEL_DIR = _USER_DATA_DIR / "novel"
 PROMPTS_DIR = _USER_DATA_DIR / "prompts" / "generated"
 
 # 可选的端口环境变量覆盖（便于自动化测试 / 部署）。
-_ENV_PORT = os.environ.get("NOVEL_LAB_GUI_PORT", "").strip()
+_ENV_PORT = (os.environ.get("EXOSCRIBE_PORT") or os.environ.get("NOVEL_LAB_GUI_PORT") or "").strip()
 
 # 可选访问令牌（纵深防御）：设置后所有 /api/* 请求须带 X-Auth-Token 头
 # （SSE 的 EventSource 无法自定义头，额外接受 ?auth= 查询参数）。
@@ -295,7 +295,7 @@ API_TOKEN = (os.environ.get("EXOSCRIBE_TOKEN") or os.environ.get("NOVEL_LAB_TOKE
 
 # 监听地址（服务端部署用）：默认 127.0.0.1 仅本机可见。
 # 设为 0.0.0.0 等对外地址时，server 层会强制要求同时配置 NOVEL_LAB_TOKEN。
-_ENV_HOST = os.environ.get("NOVEL_LAB_HOST", "").strip()
+_ENV_HOST = (os.environ.get("EXOSCRIBE_HOST") or os.environ.get("NOVEL_LAB_HOST") or "").strip()
 
 
 def resolve_host() -> str:

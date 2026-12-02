@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import sys
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -27,6 +29,7 @@ from .io_utils import CommandError, quote_seg, resolve_service_info
 from .service_ctl import ensure_service_running, stop_service_by_root
 
 PROTOCOL_VERSION = "2024-11-05"
+_MAX_MCP_MESSAGE_BYTES = 16 * 1024 * 1024
 _ALLOWED_HTTP_METHODS = frozenset({"GET", "POST", "PUT", "DELETE"})
 _VALID_LOG_LEVELS = frozenset({
     "debug", "info", "notice", "warning", "error", "critical", "alert", "emergency",
@@ -60,6 +63,17 @@ def _req_pos_int(a: dict[str, Any], key: str) -> int:
     if parsed <= 0:
         raise CommandError(f"参数 {key} 必须为正整数", kind="usage", exit_code=2)
     return parsed
+
+
+def _opt_pos_int(
+    a: dict[str, Any],
+    key: str,
+    *,
+    default: int | None = None,
+) -> int | None:
+    if a.get(key) is None:
+        return default
+    return _req_pos_int(a, key)
 
 
 def _get_client(args: Any, root: Path, session: McpSession | None = None) -> Client:
@@ -332,10 +346,10 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _tool_def(
         "novel_writing_export",
-        "将写作项目导出为 TXT / Markdown / Word (.docx)，可选直接写入本地磁盘文件。",
+        "将写作项目导出为 TXT / Markdown / Word (.docx) / EPUB / Shunn 格式，可选直接写入本地磁盘文件。",
         {
             "project": {"type": "string", "description": "项目名"},
-            "format": {"type": "string", "description": "txt（默认）/ md / docx"},
+            "format": {"type": "string", "description": "txt（默认）/ md / docx / epub / shunn"},
             "out_path": {"type": "string", "description": "可选导出落盘路径"},
         },
         ["project"],
@@ -348,6 +362,27 @@ TOOLS: list[dict[str, Any]] = [
             "mode": {"type": "string", "description": "auto（默认）/ zh / en"},
         },
         ["text"],
+    ),
+    _tool_def(
+        "novel_book_info",
+        "查询单本已导入书籍的元信息、分章索引与状态进度。",
+        {"book_id": {"type": "string", "description": "书籍 ID"}},
+        ["book_id"],
+    ),
+    _tool_def(
+        "novel_asset_get",
+        "读取单张结构化原语资产卡的完整 JSON 详情。",
+        {
+            "kind": {"type": "string", "description": "资产类别（voice / structure / commercial / craft 等）"},
+            "asset_id": {"type": "string", "description": "资产 ID"},
+        },
+        ["kind", "asset_id"],
+    ),
+    _tool_def(
+        "novel_writing_create_project",
+        "在共享数据库中创建新的写作项目。",
+        {"name": {"type": "string", "description": "新项目名称"}},
+        ["name"],
     ),
 ]
 
@@ -384,7 +419,27 @@ RESOURCES: list[dict[str, str]] = [
         "mimeType": "application/json",
     },
 ]
-_RESOURCE_URIS_SET = frozenset(r["uri"] for r in RESOURCES)
+
+RESOURCE_TEMPLATES: list[dict[str, str]] = [
+    {
+        "uriTemplate": "novel://book/{book_id}",
+        "name": "单书元信息与章节索引",
+        "description": "按 book_id 读取已导入书籍元数据与章节目录。",
+        "mimeType": "application/json",
+    },
+    {
+        "uriTemplate": "novel://project/{project}/chapters",
+        "name": "写作项目章节列表",
+        "description": "按项目名列出共享写作项目的全部章节。",
+        "mimeType": "application/json",
+    },
+    {
+        "uriTemplate": "novel://asset/{kind}/{asset_id}",
+        "name": "单张原语资产详情",
+        "description": "按资产类型与 ID 读取完整结构化资产卡 JSON。",
+        "mimeType": "application/json",
+    },
+]
 
 PROMPTS: list[dict[str, Any]] = [
     {
@@ -417,11 +472,45 @@ PROMPTS: list[dict[str, Any]] = [
 _PROMPTS_BY_NAME = {p["name"]: p for p in PROMPTS}
 
 
+def _parse_resource_template(uri: str) -> tuple[str, tuple[str, ...]] | None:
+    if not uri.startswith("novel://"):
+        return None
+    rest = uri[len("novel://"):]
+    if rest.startswith("book/"):
+        tail = rest[len("book/"):]
+        if "/" in tail or not tail:
+            return None
+        book_id = urllib.parse.unquote(tail).strip()
+        return ("book", (book_id,)) if book_id and "/" not in book_id else None
+    if rest.startswith("project/") and rest.endswith("/chapters"):
+        mid = rest[len("project/"):-len("/chapters")]
+        if "/" in mid or not mid:
+            return None
+        project = urllib.parse.unquote(mid).strip()
+        return ("project_chapters", (project,)) if project and "/" not in project else None
+    if rest.startswith("asset/"):
+        tail = rest[len("asset/"):]
+        if tail.count("/") != 1:
+            return None
+        k_raw, a_raw = tail.split("/", 1)
+        kind = urllib.parse.unquote(k_raw).strip()
+        asset_id = urllib.parse.unquote(a_raw).strip()
+        if not kind or not asset_id or "/" in kind or "/" in asset_id:
+            return None
+        return ("asset", (kind, asset_id))
+    return None
+
+
 def read_resource(uri: str, args: Any, root: Path, session: McpSession | None = None) -> Any:
-    """读取单个 MCP Resource 数据（除 capabilities 外按需懒拉起本地服务）。"""
+    """读取单个 MCP Resource 或参数化 Resource Template 数据。"""
     if uri == "novel://capabilities":
         data, _ = cmd_capabilities(args, root)
         return data
+    static_match = uri in {"novel://status", "novel://models", "novel://books", "novel://projects"}
+    tmpl_match = None if static_match else _parse_resource_template(uri)
+    if not static_match and tmpl_match is None:
+        raise CommandError(f"未知资源 URI：{uri}", kind="usage", exit_code=2)
+
     client = _get_client(args, root, session)
     if uri == "novel://status":
         return client.get("/api/system/status")
@@ -431,6 +520,14 @@ def read_resource(uri: str, args: Any, root: Path, session: McpSession | None = 
         return client.get("/api/books")
     if uri == "novel://projects":
         return client.get("/api/writing/projects")
+    assert tmpl_match is not None
+    kind, segs = tmpl_match
+    if kind == "book":
+        return client.get(f"/api/book/{quote_seg(segs[0])}")
+    if kind == "project_chapters":
+        return client.get(f"/api/writing/projects/{quote_seg(segs[0])}/chapters")
+    if kind == "asset":
+        return client.get(f"/api/assets/{quote_seg(segs[0])}/{quote_seg(segs[1])}")
     raise CommandError(f"未知资源 URI：{uri}", kind="usage", exit_code=2)
 
 
@@ -519,8 +616,9 @@ def call_tool(
     if name == "novel_import_book":
         raw_path = _req_nonempty(a, "path")
         body: dict[str, Any] = {"path": str(Path(raw_path).expanduser().resolve())}
-        if a.get("batch_size") is not None:
-            body["batch_size"] = int(a["batch_size"])
+        batch_size = _opt_pos_int(a, "batch_size")
+        if batch_size is not None:
+            body["batch_size"] = batch_size
         return client.post("/api/import", body)
     if name == "novel_analyze_offline":
         return client.post("/api/analyze/offline", {
@@ -533,8 +631,9 @@ def call_tool(
         params = {}
         if a.get("kind"):
             params["kind"] = str(a["kind"])
-        if a.get("limit") is not None:
-            params["limit"] = int(a["limit"])
+        limit = _opt_pos_int(a, "limit")
+        if limit is not None:
+            params["limit"] = limit
         return client.get("/api/assets", params=params)
     if name == "novel_essence_search":
         params = {k: str(a[k]) for k in ("query", "category", "genre", "platform", "book_id") if a.get(k)}
@@ -565,13 +664,13 @@ def call_tool(
             "platform_id": _req_nonempty(a, "platform_id"),
             "chapter_text": _req_nonempty(a, "chapter_text", strip=False),
             "chapter_title": str(a.get("chapter_title") or ""),
-            "chapter_num": int(a.get("chapter_num") or 1),
+            "chapter_num": _opt_pos_int(a, "chapter_num", default=1),
         })
     if name == "novel_tension_analysis":
         return client.post("/api/writing/tension-analysis", {
             "text": _req_nonempty(a, "text", strip=False),
             "benchmark": str(a.get("benchmark") or "classic"),
-            "segments_count": int(a.get("segments_count") or 10),
+            "segments_count": _opt_pos_int(a, "segments_count", default=10),
         })
     if name == "novel_writing_projects":
         return client.get("/api/writing/projects")
@@ -618,7 +717,7 @@ def call_tool(
             mode=str(a.get("mode") or "auto"),
             genre=str(a.get("genre") or "unknown"),
             model_id=str(a["model_id"]) if a.get("model_id") else None,
-            batch_size=int(a["batch_size"]) if a.get("batch_size") is not None else None,
+            batch_size=_opt_pos_int(a, "batch_size"),
             wait=bool(a.get("wait", False)),
             timeout=float(a.get("timeout", 60.0) or 60.0),
             poll_interval=float(a.get("poll_interval", 1.0) or 1.0),
@@ -658,8 +757,9 @@ def call_tool(
         ):
             if a.get(k) is not None:
                 inj_body[k] = str(a[k])
-        if a.get("chapter_no") is not None:
-            inj_body["chapter_no"] = int(a["chapter_no"])
+        chapter_no = _opt_pos_int(a, "chapter_no")
+        if chapter_no is not None:
+            inj_body["chapter_no"] = chapter_no
         if a.get("save") is not None:
             inj_body["save"] = bool(a["save"])
         return client.post("/api/writing/inject", inj_body)
@@ -674,9 +774,9 @@ def call_tool(
             genre_pack=str(a["genre_pack"]) if a.get("genre_pack") else None,
             novel_name=str(a["novel_name"]) if a.get("novel_name") else None,
             prompt=str(a["prompt"]) if a.get("prompt") else None,
-            words=int(a["words"]) if a.get("words") is not None else None,
-            target_score=int(a["target_score"]) if a.get("target_score") is not None else None,
-            quality_target=int(a["quality_target"]) if a.get("quality_target") is not None else None,
+            words=_opt_pos_int(a, "words"),
+            target_score=_opt_pos_int(a, "target_score"),
+            quality_target=_opt_pos_int(a, "quality_target"),
             wait=bool(a.get("wait", False)),
             timeout=float(a.get("timeout", 180.0) or 180.0),
             poll_interval=float(a.get("poll_interval", 1.0) or 1.0),
@@ -693,9 +793,9 @@ def call_tool(
     if name == "novel_writing_export":
         project = _req_nonempty(a, "project")
         fmt = str(a.get("format") or "txt").strip().lower() or "txt"
-        if fmt not in ("txt", "md", "docx"):
+        if fmt not in ("txt", "md", "docx", "epub", "shunn"):
             raise CommandError(
-                f"不支持的导出格式：{fmt}（可选 txt / md / docx）",
+                f"不支持的导出格式：{fmt}（可选 txt / md / docx / epub / shunn）",
                 kind="usage", exit_code=2,
             )
         data = client.get("/api/writing/export", params={"project": project, "format": fmt})
@@ -710,7 +810,13 @@ def call_tool(
             else:
                 raise CommandError("导出响应缺少 content 或 content_base64 字段",
                                    kind="runtime", exit_code=1)
-            out_path.write_bytes(raw_bytes)
+            tmp_path = out_path.with_name(f"{out_path.name}.{os.getpid()}.tmp")
+            try:
+                tmp_path.write_bytes(raw_bytes)
+                os.replace(tmp_path, out_path)
+            except BaseException:
+                tmp_path.unlink(missing_ok=True)
+                raise
             result = dict(data)
             result["saved_to"] = str(out_path)
             result["bytes_written"] = len(raw_bytes)
@@ -720,6 +826,16 @@ def call_tool(
         text = _req_nonempty(a, "text", strip=False)
         mode = str(a.get("mode") or "auto").strip() or "auto"
         return client.post("/api/writing/count-words", {"text": text, "mode": mode})
+    if name == "novel_book_info":
+        book_id = _req_nonempty(a, "book_id")
+        return client.get(f"/api/book/{quote_seg(book_id)}")
+    if name == "novel_asset_get":
+        kind = _req_nonempty(a, "kind")
+        asset_id = _req_nonempty(a, "asset_id")
+        return client.get(f"/api/assets/{quote_seg(kind)}/{quote_seg(asset_id)}")
+    if name == "novel_writing_create_project":
+        proj_name = _req_nonempty(a, "name")
+        return client.post("/api/writing/projects", {"name": proj_name})
     raise CommandError(f"未知工具：{name}", kind="usage", exit_code=2)
 
 
@@ -791,12 +907,12 @@ def handle_message(
             })
     if method == "resources/list":
         return ok_resp({"resources": RESOURCES})
+    if method == "resources/templates/list":
+        return ok_resp({"resourceTemplates": RESOURCE_TEMPLATES})
     if method == "resources/read":
         uri = str(params.get("uri") or "").strip()
         if not uri:
             return err_resp(-32602, "resources/read 缺少 uri 参数")
-        if uri not in _RESOURCE_URIS_SET:
-            return err_resp(-32602, f"未知资源 URI：{uri}")
         try:
             data = read_resource(uri, args, root, session=active_session)
             return ok_resp({
@@ -806,7 +922,10 @@ def handle_message(
                     "text": json.dumps(data, ensure_ascii=False, indent=2),
                 }],
             })
-        except (CommandError, ServiceUnavailable, ServiceError, ValueError, TypeError) as exc:
+        except CommandError as exc:
+            code = -32602 if exc.kind == "usage" else -32000
+            return err_resp(code, exc.message)
+        except (ServiceUnavailable, ServiceError, ValueError, TypeError) as exc:
             detail = exc.message if hasattr(exc, "message") else str(exc)
             return err_resp(-32000, detail)
     if method == "prompts/list":
@@ -836,15 +955,28 @@ def _read_message(buf_in) -> tuple[dict[str, Any] | None, str]:
         stripped = line.strip()
         if not stripped:
             continue
-        if stripped.lower().startswith(b"content-length:"):
-            try:
-                length = int(stripped.split(b":", 1)[1].strip())
-            except ValueError as exc:
-                raise ValueError(f"非法 Content-Length 头: {stripped!r}") from exc
+        if stripped.lower().startswith((b"content-length:", b"content-type:")):
+            headers: list[bytes] = [stripped]
             while True:
                 hdr = buf_in.readline()
                 if not hdr or hdr in (b"\r\n", b"\n"):
                     break
+                h_strip = hdr.strip()
+                if h_strip:
+                    headers.append(h_strip)
+            length: int | None = None
+            for h in headers:
+                if h.lower().startswith(b"content-length:"):
+                    if length is not None:
+                        raise ValueError("重复的 Content-Length 头")
+                    try:
+                        length = int(h.split(b":", 1)[1].strip())
+                    except ValueError as exc:
+                        raise ValueError(f"非法 Content-Length 头: {h!r}") from exc
+            if length is None:
+                raise ValueError("LSP 帧缺少 Content-Length 头")
+            if length <= 0 or length > _MAX_MCP_MESSAGE_BYTES:
+                raise ValueError(f"Content-Length 超出合法范围：{length}")
             payload = buf_in.read(length)
             if len(payload) < length:
                 return None, "lsp"

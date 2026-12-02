@@ -517,7 +517,7 @@ novel project generate 我的小说 1 --voice voice:campus-voice-card --task "�
 novel project write 我的小说 1 --file chapter1.txt --title "第1章 初临"
 novel project export 我的小说 --format docx --out book.docx
 
-# 5. 启动零依赖 MCP stdio 服务器（支持 JSONL 与 Content-Length 帧，共 28 个工具）
+# 5. 启动零依赖 MCP stdio 服务器（支持 JSONL 与 Content-Length 帧，共 31 个工具）
 novel mcp
 ```
 

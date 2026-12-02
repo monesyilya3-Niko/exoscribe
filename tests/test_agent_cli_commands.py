@@ -929,6 +929,158 @@ class TestServiceCtlConcurrencyAndSafety(unittest.TestCase):
         self.assertEqual(info.pid, os.getpid())
 
 
+class TestCliCoreHardeningRoundE(unittest.TestCase):
+    """验证 HTTPS URL 保留、服务退出 PID 隔离、TOML/Shell 转义、env 优先与 doctor 二进制探测。"""
+
+    def setUp(self):
+        self._tmp = Path(tempfile.mkdtemp(prefix="cli_round_e_"))
+        self.addCleanup(lambda: _isolation.remove_tree(self._tmp))
+
+    def test_service_info_preserves_https_scheme(self):
+        from types import SimpleNamespace
+
+        from novel_cli.discovery import discover
+        from novel_cli.io_utils import resolve_service_info
+
+        info_disc, reason = discover(self._tmp, base_url="https://example.com:8443")
+        self.assertEqual(reason, "")
+        self.assertIsNotNone(info_disc)
+        self.assertEqual(info_disc.base_url, "https://example.com:8443")
+
+        resolved = resolve_service_info(
+            SimpleNamespace(base_url="https://127.0.0.1:8443"),
+            self._tmp,
+        )
+        self.assertEqual(resolved.base_url, "https://127.0.0.1:8443")
+
+    def test_server_clear_service_file_preserves_other_live_pid(self):
+        with _isolation.isolate_paths(self._tmp):
+            svc_path = desktop_server._service_file_path()
+            svc_path.parent.mkdir(parents=True, exist_ok=True)
+            svc_path.write_text(
+                json.dumps({"pid": os.getpid() + 1, "port": 18999}),
+                encoding="utf-8",
+            )
+            with mock.patch.object(desktop_server, "_pid_is_alive", return_value=True):
+                desktop_server.clear_service_file()
+            self.assertTrue(svc_path.is_file(), "活跃其它进程的 service.json 不得被误删")
+
+            svc_path.write_text(
+                json.dumps({"pid": os.getpid(), "port": 18999}),
+                encoding="utf-8",
+            )
+            desktop_server.clear_service_file()
+            self.assertFalse(svc_path.exists())
+
+    def test_mcp_config_shell_quote_and_toml_key_escaping(self):
+        from novel_cli.domain_commands import build_mcp_client_config
+
+        cfg = build_mcp_client_config(
+            client_kind="claude-cli",
+            server_name="my.exo",
+            prefer_python=True,
+        )
+        self.assertIn('[mcp_servers."my.exo"]', cfg["toml_snippet"])
+        self.assertIn('[mcp_servers."my.exo".env]', cfg["toml_snippet"])
+        self.assertNotIn("\\\\", cfg["claude_cli_command"])
+
+    def test_config_exoscribe_home_priority(self):
+        exo_home = self._tmp / "exo_home"
+        nld_home = self._tmp / "nld_home"
+        for d in (exo_home, nld_home):
+            (d / "gui").mkdir(parents=True, exist_ok=True)
+        with mock.patch.dict(
+            os.environ,
+            {"EXOSCRIBE_HOME": str(exo_home), "NOVEL_LAB_HOME": str(nld_home)},
+            clear=False,
+        ):
+            self.assertEqual(config._find_project_root(self._tmp), exo_home.resolve())
+
+    def test_doctor_detects_venv_cli_executable(self):
+        import shutil
+        from types import SimpleNamespace
+
+        from novel_cli import commands as cli_commands
+
+        bin_dir = self._tmp / "fake_venv" / "Scripts"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        fake_py = bin_dir / ("python.exe" if sys.platform == "win32" else "python")
+        fake_exo = bin_dir / ("exoscribe.exe" if sys.platform == "win32" else "exoscribe")
+        fake_py.write_text("", encoding="utf-8")
+        fake_exo.write_text("", encoding="utf-8")
+        with (
+            mock.patch.object(shutil, "which", return_value=None),
+            mock.patch.object(cli_commands.sys, "executable", str(fake_py)),
+        ):
+            res, _ = cli_commands.cmd_doctor(SimpleNamespace(token=None), self._tmp)
+        checks = {c["check"]: c for c in res["checks"]}
+        self.assertTrue(checks["cli_executables"]["ok"])
+        self.assertIn("exoscribe", checks["cli_executables"]["detail"])
+
+    def test_client_request_timeout_does_not_mutate_instance(self):
+        import urllib.request
+
+        client = Client(ServiceInfo(host="127.0.0.1", port=18999), timeout=30.0)
+        seen: list[tuple[float | None, float]] = []
+
+        class _FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self) -> bytes:
+                return b'{"code": 0, "data": {"ok": true}}'
+
+        def fake_urlopen(req, timeout=None):
+            seen.append((timeout, client.timeout))
+            return _FakeResp()
+
+        with mock.patch.object(urllib.request, "urlopen", side_effect=fake_urlopen):
+            res1 = client.get("/api/system/status", timeout=2.5)
+            res2 = client.get("/api/system/status")
+        self.assertEqual(res1, {"ok": True})
+        self.assertEqual(res2, {"ok": True})
+        self.assertEqual(seen, [(2.5, 30.0), (30.0, 30.0)])
+        self.assertEqual(client.timeout, 30.0)
+
+    def test_start_detached_service_overrides_inherited_exoscribe_env(self):
+        from novel_cli import service_ctl
+        from novel_cli.io_utils import CommandError
+
+        captured: dict[str, Any] = {}
+
+        def fake_popen(cmd, **kw):
+            captured["env"] = dict(kw["env"])
+            raise OSError("stop after capturing env")
+
+        with (
+            mock.patch.dict(
+                os.environ,
+                {
+                    "EXOSCRIBE_HOST": "0.0.0.0",
+                    "EXOSCRIBE_MANAGED_BY": "desktop",
+                    "EXOSCRIBE_HOME": "/stale",
+                },
+                clear=False,
+            ),
+            mock.patch.object(service_ctl.subprocess, "Popen", side_effect=fake_popen),
+        ):
+            with self.assertRaises(CommandError):
+                service_ctl.start_detached_service(
+                    self._tmp, host="127.0.0.1", port=18999, managed_by="novel-cli",
+                )
+
+        env = captured["env"]
+        self.assertEqual(env["EXOSCRIBE_HOST"], "127.0.0.1")
+        self.assertEqual(env["NOVEL_LAB_HOST"], "127.0.0.1")
+        self.assertEqual(env["EXOSCRIBE_MANAGED_BY"], "novel-cli")
+        self.assertEqual(env["NOVEL_LAB_MANAGED_BY"], "novel-cli")
+        self.assertEqual(env["EXOSCRIBE_HOME"], str(ROOT.resolve()))
+        self.assertEqual(env["NOVEL_LAB_HOME"], str(ROOT.resolve()))
+
+
 class TestAgentServeStopLifecycle(unittest.TestCase):
     """子进程真实拉起 `novel serve --detach` 再优雅 `novel stop`。"""
 

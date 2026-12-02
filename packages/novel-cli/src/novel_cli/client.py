@@ -56,9 +56,10 @@ class Client:
                 url += "?" + urllib.parse.urlencode(clean)
         return url
 
-    def _open(self, req: urllib.request.Request):
+    def _open(self, req: urllib.request.Request, *, timeout: float | None = None):
+        eff_timeout = self.timeout if timeout is None else timeout
         try:
-            return urllib.request.urlopen(req, timeout=self.timeout)
+            return urllib.request.urlopen(req, timeout=eff_timeout)
         except urllib.error.HTTPError as exc:  # 4xx/5xx：服务在线，只是拒绝
             body = exc.read().decode("utf-8", "replace")
             try:
@@ -89,14 +90,7 @@ class Client:
         if self.token:
             headers["X-Auth-Token"] = self.token
         req = urllib.request.Request(url, data=data, headers=headers, method=method.upper())
-        if timeout is not None:
-            old, self.timeout = self.timeout, timeout
-            try:
-                resp = self._open(req)
-            finally:
-                self.timeout = old
-        else:
-            resp = self._open(req)
+        resp = self._open(req, timeout=timeout)
 
         with resp:
             raw = resp.read().decode("utf-8", "replace")
