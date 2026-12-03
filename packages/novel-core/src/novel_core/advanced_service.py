@@ -18,6 +18,17 @@ from .services import ServiceError
 _log = get_logger("advanced_service")
 
 
+def _voice_card_genre(data: Any) -> str | None:
+    """安全提取 voice-card 的题材字段，容忍非 dict 顶层或 meta: null。"""
+    if not isinstance(data, dict):
+        return None
+    meta = data.get("meta")
+    if not isinstance(meta, dict):
+        return None
+    genre = meta.get("genre")
+    return genre if isinstance(genre, str) else None
+
+
 # ---------------------------------------------------------------------------
 # M1: 蒸馏
 # ---------------------------------------------------------------------------
@@ -36,7 +47,7 @@ def distill_genre(genre: str, book_names: list[str] | None = None) -> dict[str, 
             continue
         try:
             data = json.loads(fp.read_text(encoding="utf-8-sig"))
-            if data.get("meta", {}).get("genre") == genre:
+            if _voice_card_genre(data) == genre:
                 books.append(fp.stem.replace("-voice-card", ""))
         except (json.JSONDecodeError, OSError) as exc:
             _log.warning(f"跳过无法解析的 voice-card {fp.name}: {exc}")
@@ -99,7 +110,7 @@ def distill_status(genre: str) -> dict[str, Any]:
             continue
         try:
             data = json.loads(fp.read_text(encoding="utf-8-sig"))
-            if data.get("meta", {}).get("genre") == genre:
+            if _voice_card_genre(data) == genre:
                 books.append(fp.stem.replace("-voice-card", ""))
         except (json.JSONDecodeError, OSError) as exc:
             _log.warning(f"跳过无法解析的 voice-card {fp.name}: {exc}")
@@ -131,7 +142,7 @@ def aggregate_genre(genre: str) -> dict[str, Any]:
             continue
         try:
             data = json.loads(fp.read_text(encoding="utf-8-sig"))
-            if data.get("meta", {}).get("genre") == genre:
+            if _voice_card_genre(data) == genre:
                 books.append(fp.stem.replace("-voice-card", ""))
         except (json.JSONDecodeError, OSError) as exc:
             _log.warning(f"跳过无法解析的 voice-card {fp.name}: {exc}")
@@ -226,8 +237,12 @@ def _atomic_write_asset(fp: Path, content: dict[str, Any]) -> None:
 
     fp.parent.mkdir(parents=True, exist_ok=True)
     tmp = fp.with_name(f"{fp.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(content, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, fp)
+    try:
+        tmp.write_text(json.dumps(content, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, fp)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def update_asset(kind: str, asset_id: str, content: dict[str, Any]) -> dict[str, Any]:
@@ -274,8 +289,9 @@ def delete_asset(kind: str, asset_id: str) -> dict[str, Any]:
         if db._db_ready():
             with db.tx() as conn:
                 conn.execute(
-                    "DELETE FROM assets WHERE path = ? OR asset_key = ? OR asset_key LIKE ?",
-                    (rel_fp, f"{kind}:{name}", f"%:{name}"),
+                    "DELETE FROM assets WHERE path = ? OR asset_key = ?"
+                    " OR (instr(asset_key, ':') > 0 AND substr(asset_key, instr(asset_key, ':') + 1) = ?)",
+                    (rel_fp, f"{kind}:{name}", name),
                 )
     except Exception as exc:  # noqa: BLE001
         _log.warning("清理已删资产的 SQLite 索引行失败 %s: %s", name, exc)

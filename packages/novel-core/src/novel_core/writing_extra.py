@@ -1623,12 +1623,12 @@ def delete_project_chapter(project: str, chapter_no: int) -> dict[str, Any]:
     安全：``chapter_no`` 只接受正整数；文件定位走 ``_iter_chapter_files``
     （已含路径越界与目录排除处理），不会按用户传入的字符串拼路径。
     """
-    clean_proj = _sanitize_project_base(project, allow_default=True)
+    clean_proj = _require_project(project)
     if isinstance(chapter_no, bool) or not isinstance(chapter_no, int) or chapter_no < 1:
         raise ServiceError("chapter_no 必须为正整数", 400)
 
     target: Path | None = None
-    for no, fp in _iter_chapter_files(clean_proj, allow_default=True):
+    for no, fp in _iter_chapter_files(clean_proj, allow_default=False):
         if no == chapter_no:
             target = fp
             break
@@ -1734,10 +1734,11 @@ def export_project_txt(project: str) -> dict[str, Any]:
         # （2026-11-05）。否则导出的纯文本里带着 ``# 第1章 开端``，而切章器
         # 不认 ``#``——用户把这份 TXT 重新导入时整本塌成 1 章「（无标题开头）」，
         # 导出的稿子等于不能回灌。
-        first_line = content.split("\n", 1)[0].strip()
+        raw_first = content.split("\n", 1)[0]
+        first_line = raw_first.strip()
         stripped = re.sub(r"^#{1,6}\s*", "", first_line).strip()
         if stripped != first_line:
-            content = stripped + content[len(first_line):]
+            content = stripped + content[len(raw_first):]
             first_line = stripped
         # 首行若像标题则直接沿用正文（避免标题重复输出），否则补一个默认标题
         looks_like_title = bool(first_line) and len(first_line) <= 60 and "。" not in first_line and "，" not in first_line

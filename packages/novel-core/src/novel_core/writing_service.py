@@ -206,8 +206,12 @@ def _atomic_write_json(fp: Path, data: dict) -> None:
     # tmp 名必须唯一：并发写同一目标时固定 tmp 名会互相抢占（一方 replace 掉
     # 另一方的 tmp，导致 FileNotFoundError）。
     tmp = fp.with_name(f"{fp.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, fp)
+    try:
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, fp)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 # ---------------------------------------------------------------------------
@@ -233,7 +237,11 @@ def list_projects() -> list[dict[str, Any]]:
                 name = child.name
                 if state_file.is_file():
                     try:
-                        name = json.loads(state_file.read_text(encoding="utf-8-sig")).get("name", child.name)
+                        loaded = json.loads(state_file.read_text(encoding="utf-8-sig"))
+                        if isinstance(loaded, dict):
+                            raw_name = loaded.get("name")
+                            if isinstance(raw_name, str) and raw_name.strip():
+                                name = raw_name
                     except (json.JSONDecodeError, OSError):
                         pass
                 projects.append({"id": child.name, "name": name, "read_only": False})
@@ -578,13 +586,21 @@ def inject(voice: str = "", structure: str | None = None, commercial: str | None
     if prose_card:
         injected_kinds.append("prose_card")
 
+    voice_meta = voice_data.get("meta") if isinstance(voice_data.get("meta"), dict) else {}
     saved_path = None
     if save:
         config.PROMPTS_DIR.mkdir(parents=True, exist_ok=True)
-        title = voice_data.get("meta", {}).get("title", "writing") or "writing"
-        safe = re.sub(r'[^\w\-]', '_', title)[:60]
+        raw_title = voice_meta.get("title")
+        title = raw_title if isinstance(raw_title, str) and raw_title else "writing"
+        safe = re.sub(r'[^\w\-]', '_', title)[:60] or "writing"
         fp = config.PROMPTS_DIR / f"{safe}-writing-prompt.md"
-        fp.write_text(prompt, encoding="utf-8")
+        tmp = fp.with_name(f".{fp.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            tmp.write_text(prompt, encoding="utf-8")
+            os.replace(tmp, fp)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
         saved_path = migrate.rel_path(fp)
 
     return {
@@ -592,8 +608,8 @@ def inject(voice: str = "", structure: str | None = None, commercial: str | None
         "char_count": len(prompt),
         "injected_kinds": injected_kinds,
         "meta": {
-            "source_title": voice_data.get("meta", {}).get("title", ""),
-            "genre": voice_data.get("meta", {}).get("genre", ""),
+            "source_title": voice_meta.get("title", ""),
+            "genre": voice_meta.get("genre", ""),
             "saved_path": saved_path,
         },
     }

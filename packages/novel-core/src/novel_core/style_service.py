@@ -7,11 +7,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any
 
-from . import config, engine_adapter
+from . import config, engine_adapter, text_access
 from .logging_setup import get_logger
 from .services import ServiceError
 
@@ -47,6 +48,8 @@ def _sanitize_name(name: str) -> str:
     # 60 与 writing_service 的项目名上限保持同一量级。
     if len(n) > 60:
         raise ServiceError("风格名过长（最多 60 个字符）", 400)
+    if n.split(".")[0].upper() in text_access.WIN_RESERVED_NAMES:
+        raise ServiceError(f"风格名不能使用 Windows 保留名: {name!r}", 400)
     return n
 
 
@@ -185,10 +188,14 @@ def save_style(name: str, style_card: dict[str, Any]) -> dict[str, Any]:
     style_card["name"] = n
     # 原子写（tmp + os.replace）：直接 write_text 时进程被杀会留下半份 JSON，
     # 之后 list_styles 只会 warn 并跳过它，用户看到的是"风格卡凭空消失"。
-    tmp = d / f".{n}.json.tmp"
-    tmp.write_text(json.dumps(style_card, ensure_ascii=False, indent=2) + "\n",
-                   encoding="utf-8")
-    os.replace(tmp, fp)
+    tmp = d / f".{n}.json.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        tmp.write_text(json.dumps(style_card, ensure_ascii=False, indent=2) + "\n",
+                       encoding="utf-8")
+        os.replace(tmp, fp)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return {"name": n, "path": _rel_or_name(fp), "saved": True}
 
 
@@ -199,10 +206,15 @@ def list_styles() -> list[dict[str, Any]]:
     for fp in sorted(_styles_dir().glob("*.json")):
         try:
             data = json.loads(fp.read_text(encoding="utf-8-sig"))
+            if not isinstance(data, dict):
+                _log.warning(f"跳过非对象结构的文风档案 {fp.name}")
+                continue
+            metrics = data.get("metrics")
+            created_at = data.get("created_at", "")
             styles.append({
                 "name": fp.stem,
-                "created_at": data.get("created_at", ""),
-                "metrics": data.get("metrics", {}),
+                "created_at": created_at if isinstance(created_at, str) else "",
+                "metrics": metrics if isinstance(metrics, dict) else {},
             })
         except (json.JSONDecodeError, OSError) as exc:
             _log.warning(f"跳过无法解析的文风档案 {fp.name}: {exc}")
@@ -217,9 +229,12 @@ def get_style(name: str) -> dict[str, Any]:
     if not fp.is_file():
         raise ServiceError(f"风格不存在: {n}", 404)
     try:
-        return json.loads(fp.read_text(encoding="utf-8-sig"))
+        data = json.loads(fp.read_text(encoding="utf-8-sig"))
     except (json.JSONDecodeError, OSError) as exc:
         raise ServiceError(f"风格文件损坏: {exc}", 500) from exc
+    if not isinstance(data, dict):
+        raise ServiceError("风格文件损坏：顶层须为 JSON 对象", 500)
+    return data
 
 
 def delete_style(name: str) -> dict[str, Any]:
@@ -240,7 +255,8 @@ def apply_style_prompt(style_name: str, base_prompt: str) -> dict[str, Any]:
     if not isinstance(base_prompt, str):
         raise ServiceError("base_prompt 必须为字符串", 400)
     style = get_style(style_name)
-    metrics = style.get("metrics", {})
+    raw_metrics = style.get("metrics")
+    metrics = raw_metrics if isinstance(raw_metrics, dict) else {}
 
     # 根据指标生成风格指导
     guidance = []

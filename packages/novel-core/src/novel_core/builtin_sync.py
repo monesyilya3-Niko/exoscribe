@@ -35,7 +35,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -121,10 +123,18 @@ def write_manifest() -> dict[str, Any]:
         "generated_at": datetime.now().astimezone().isoformat(),
         "files": files,
     }
-    manifest_path().write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    mp = manifest_path()
+    mp.parent.mkdir(parents=True, exist_ok=True)
+    tmp = mp.with_name(f".{mp.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        tmp.write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, mp)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     _log.info("manifest 已写入 %s：%d 个内置资产，版本 %s",
-              manifest_path(), len(files), __version__)
+              mp, len(files), __version__)
     return manifest
 
 
@@ -233,8 +243,8 @@ def _reindex_missing_in_db(dst: Path) -> list[str]:
             rel_p = f"assets/{p.name}"
             if rel_p not in existing_paths and p.name != MANIFEST_NAME:
                 try:
-                    migrate.sync_asset(p)
-                    reindexed.append(p.name)
+                    if migrate.sync_asset(p):
+                        reindexed.append(p.name)
                 except Exception as exc:  # noqa: BLE001
                     _log.warning("资产补漏重索引失败 %s: %s", p.name, exc)
     except Exception as exc:  # noqa: BLE001
@@ -258,11 +268,17 @@ def sync() -> dict[str, Any]:
     dst.mkdir(parents=True, exist_ok=True)
     copied: list[str] = []
     for name in report["missing"]:
+        tmp = dst / f".{name}.{os.getpid()}.{threading.get_ident()}.tmp"
         try:
-            shutil.copy2(src / name, dst / name)
+            shutil.copy2(src / name, tmp)
+            os.replace(tmp, dst / name)
             copied.append(name)
-        except OSError as exc:
-            _log.warning("内置资产同步失败 %s: %s", name, exc)
+        except BaseException as exc:
+            tmp.unlink(missing_ok=True)
+            if isinstance(exc, OSError):
+                _log.warning("内置资产同步失败 %s: %s", name, exc)
+            else:
+                raise
     report["copied"] = copied
     reindexed = _reindex_copied(dst, copied) if copied else []
     report["reindexed"] = reindexed

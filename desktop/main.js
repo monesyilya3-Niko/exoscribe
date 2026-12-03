@@ -50,19 +50,33 @@ function parseUrlFromOutput(text) {
 function waitForHttp(url, timeoutMs) {
   const deadline = Date.now() + timeoutMs
   return new Promise((resolve, reject) => {
+    let settled = false
     const attempt = () => {
+      if (settled) return
+      let retried = false
+      const retryOnce = () => {
+        if (settled || retried) return
+        retried = true
+        if (Date.now() > deadline) {
+          settled = true
+          return reject(new Error('后端服务启动超时'))
+        }
+        setTimeout(attempt, 400)
+      }
       const headers = handshakeToken ? { 'X-Handshake-Token': handshakeToken } : {}
       const req = http.get(url + '/api/overview', { headers }, (res) => {
         res.resume()
-        if (res.statusCode === 200) return resolve()
-        retry()
+        if (res.statusCode === 200) {
+          if (!settled) {
+            settled = true
+            resolve()
+          }
+          return
+        }
+        retryOnce()
       })
-      req.on('error', retry)
-      req.setTimeout(2000, () => { req.destroy(); retry() })
-      function retry() {
-        if (Date.now() > deadline) return reject(new Error('后端服务启动超时'))
-        setTimeout(attempt, 400)
-      }
+      req.on('error', retryOnce)
+      req.setTimeout(2000, () => { req.destroy(); retryOnce() })
     }
     attempt()
   })
@@ -70,6 +84,9 @@ function waitForHttp(url, timeoutMs) {
 
 function startBackend() {
   return new Promise((resolve, reject) => {
+    app.quitting = false
+    backendUrl = null
+    handshakeToken = null
     let out = ''
     try {
       backend = spawn(PYTHON_EXE, ['-u', 'gui/launch.py', '--no-browser'], {
@@ -270,6 +287,8 @@ function createWindow() {
 
 function stopBackend() {
   app.quitting = true
+  backendUrl = null
+  handshakeToken = null
   if (backend && !backend.killed) {
     try {
       if (process.platform === 'win32') {
