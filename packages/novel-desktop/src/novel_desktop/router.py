@@ -250,11 +250,12 @@ def _h_asset(params: dict[str, Any], _body: dict[str, Any]) -> dict[str, Any]:
     book_id = params.get("book_id", "")
     if not book_id:
         raise ServiceError("缺少 book_id", 400)
-    try:
-        chapter_index = int(params.get("chapter", 0))
-        batch_index = int(params.get("batch", 0))
-    except (TypeError, ValueError) as exc:
-        raise ServiceError("chapter/batch 必须为整数", 400) from exc
+    raw_ch = params.get("chapter", 0)
+    raw_bi = params.get("batch", 0)
+    if isinstance(raw_ch, float) or isinstance(raw_bi, float):
+        raise ServiceError("chapter/batch 必须为整数", 400)
+    chapter_index = _safe_int(raw_ch, 0, "chapter")
+    batch_index = _safe_int(raw_bi, 0, "batch")
     pass_name = params.get("pass", "")
     if not pass_name:
         raise ServiceError("缺少 pass", 400)
@@ -282,12 +283,14 @@ def _h_list_assets(params: dict[str, Any], _body: dict[str, Any]) -> dict[str, A
     # limit 缺省 = 不限制（内部仍受 500 硬上限）。此前这里与 asset_index 各写了一个
     # 50 的默认值，两处都要改才能真正返回全部；只改下层会被这里的默认覆盖，
     # 2026-10-29 实测踩过一次（改完 asset_index 后 /api/assets 仍是 50）。
-    try:
-        offset = int(params.get("offset", "0") or "0")
-        raw_limit = params.get("limit")
-        limit = int(raw_limit) if raw_limit not in (None, "") else None
-    except ValueError as exc:
-        raise ServiceError("offset/limit 必须为整数", 400) from exc
+    raw_offset = params.get("offset", "0")
+    raw_limit = params.get("limit")
+    if isinstance(raw_offset, float) or isinstance(raw_limit, float):
+        raise ServiceError("offset/limit 必须为整数", 400)
+    offset = _safe_int(raw_offset if raw_offset != "" else 0, 0, "offset")
+    limit = _safe_int(raw_limit, 500, "limit") if raw_limit not in (None, "") else None
+    if offset < 0 or (limit is not None and limit <= 0):
+        raise ServiceError("offset 必须 >= 0 且 limit 必须为正整数", 400)
     return ok(services.list_assets(kind, genre, book_id, offset, limit))
 
 
@@ -797,10 +800,9 @@ def _h_writing_stats(params: dict[str, Any], _body: dict[str, Any]) -> dict[str,
     if raw_days is None or raw_days == "":
         days = 30
     else:
-        try:
-            days = int(raw_days)
-        except (TypeError, ValueError) as exc:
-            raise ServiceError("days 必须为整数", 400) from exc
+        if isinstance(raw_days, float):
+            raise ServiceError("days 必须为整数", 400)
+        days = _safe_int(raw_days, 30, "days")
     return ok(writing_extra.get_stats(params.get("project") or "", days=days))
 
 

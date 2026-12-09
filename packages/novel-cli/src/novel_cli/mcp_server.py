@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 import sys
+import threading
 import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
@@ -76,6 +78,21 @@ def _opt_pos_int(
     return _req_pos_int(a, key)
 
 
+def _opt_pos_float(a: dict[str, Any], key: str, *, default: float) -> float:
+    val = a.get(key)
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        raise CommandError(f"参数 {key} 必须为正数", kind="usage", exit_code=2)
+    try:
+        parsed = float(val)
+    except (TypeError, ValueError) as exc:
+        raise CommandError(f"参数 {key} 必须为正数", kind="usage", exit_code=2) from exc
+    if not math.isfinite(parsed) or parsed <= 0:
+        raise CommandError(f"参数 {key} 必须为有限正数", kind="usage", exit_code=2)
+    return parsed
+
+
 def _get_client(args: Any, root: Path, session: McpSession | None = None) -> Client:
     auto_serve = session.auto_serve if session is not None else not bool(
         getattr(args, "no_auto_serve", False)
@@ -87,10 +104,14 @@ def _get_client(args: Any, root: Path, session: McpSession | None = None) -> Cli
         if started and session is not None:
             session.started_by_us = True
             session.started_pid = info.pid or None
+    raw_timeout = getattr(args, "timeout", 60.0)
+    timeout_val = float(raw_timeout) if raw_timeout is not None else 60.0
+    if not math.isfinite(timeout_val) or timeout_val <= 0:
+        timeout_val = 60.0
     return Client(
         info,
         token=getattr(args, "token", None),
-        timeout=float(getattr(args, "timeout", 60.0) or 60.0),
+        timeout=timeout_val,
     )
 
 
@@ -719,8 +740,8 @@ def call_tool(
             model_id=str(a["model_id"]) if a.get("model_id") else None,
             batch_size=_opt_pos_int(a, "batch_size"),
             wait=bool(a.get("wait", False)),
-            timeout=float(a.get("timeout", 60.0) or 60.0),
-            poll_interval=float(a.get("poll_interval", 1.0) or 1.0),
+            timeout=_opt_pos_float(a, "timeout", default=60.0),
+            poll_interval=_opt_pos_float(a, "poll_interval", default=1.0),
             include_prompt=bool(a.get("include_first_prompt", False)),
         )
     if name == "novel_takeover_get":
@@ -778,8 +799,8 @@ def call_tool(
             target_score=_opt_pos_int(a, "target_score"),
             quality_target=_opt_pos_int(a, "quality_target"),
             wait=bool(a.get("wait", False)),
-            timeout=float(a.get("timeout", 180.0) or 180.0),
-            poll_interval=float(a.get("poll_interval", 1.0) or 1.0),
+            timeout=_opt_pos_float(a, "timeout", default=180.0),
+            poll_interval=_opt_pos_float(a, "poll_interval", default=1.0),
         )
     if name == "novel_takeover_status":
         return run_takeover_status(client, _req_nonempty(a, "book_id"))
@@ -810,7 +831,7 @@ def call_tool(
             else:
                 raise CommandError("导出响应缺少 content 或 content_base64 字段",
                                    kind="runtime", exit_code=1)
-            tmp_path = out_path.with_name(f"{out_path.name}.{os.getpid()}.tmp")
+            tmp_path = out_path.with_name(f".{out_path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
             try:
                 tmp_path.write_bytes(raw_bytes)
                 os.replace(tmp_path, out_path)
@@ -888,9 +909,12 @@ def handle_message(
         return ok_resp({"tools": TOOLS})
     if method == "tools/call":
         tname = str(params.get("name") or "")
-        targs = params.get("arguments") or {}
+        raw_targs = params.get("arguments")
         if not tname:
             return err_resp(-32602, "tools/call 缺少 name 参数")
+        if raw_targs is not None and not isinstance(raw_targs, dict):
+            return err_resp(-32602, "tools/call arguments 必须为 JSON 对象")
+        targs = raw_targs or {}
         try:
             res = call_tool(tname, targs, args, root, session=active_session)
             return ok_resp({
@@ -932,9 +956,12 @@ def handle_message(
         return ok_resp({"prompts": PROMPTS})
     if method == "prompts/get":
         pname = str(params.get("name") or "").strip()
-        pargs = params.get("arguments") or {}
+        raw_pargs = params.get("arguments")
         if not pname:
             return err_resp(-32602, "prompts/get 缺少 name 参数")
+        if raw_pargs is not None and not isinstance(raw_pargs, dict):
+            return err_resp(-32602, "prompts/get arguments 必须为 JSON 对象")
+        pargs = raw_pargs or {}
         try:
             return ok_resp(get_prompt(pname, pargs))
         except (CommandError, ValueError, TypeError) as exc:

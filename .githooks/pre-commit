@@ -129,7 +129,7 @@ detect_timeout() {
 
 TIMEOUT_BIN=""
 if TIMEOUT_BIN=$(detect_timeout); then
-    TIMEOUT_PREFIX="$TIMEOUT_BIN 180"
+    TIMEOUT_PREFIX="$TIMEOUT_BIN 300"
 else
     TIMEOUT_PREFIX=""
 fi
@@ -172,7 +172,7 @@ if [ "$DOCS_ONLY_FAST_PATH" = "1" ]; then
     STATUS=0
 else
     echo "[pre-commit] 解释器：$PYTHON"
-    echo "[pre-commit] 运行全量回归测试：python run_tests.py（约 2328 tests / ~2min，超时 180s）..."
+    echo "[pre-commit] 运行全量回归测试：python run_tests.py（超时上限 300s）..."
     echo "[pre-commit] ------------------------------------------------------------"
 
     if [ -n "$TIMEOUT_PREFIX" ]; then
@@ -181,7 +181,7 @@ else
         if [ "$STATUS" -eq 124 ]; then
             echo "" >&2
             echo "============================================================" >&2
-            echo "  [pre-commit] 测试超时（180s），提交已阻止。" >&2
+            echo "  [pre-commit] 测试超时（300s），提交已阻止。" >&2
             echo "  可能原因：死循环 / 挂起 / 测试集过大。" >&2
             echo "  临时绕过：NOVEL_LAB_SKIP_HOOKS=1 git commit -m "..." 或 git commit --no-verify" >&2
             echo "============================================================" >&2

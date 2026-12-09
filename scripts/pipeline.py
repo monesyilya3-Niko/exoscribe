@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
+_REPO_ROOT = ROOT
 SCRIPTS_DIR = Path(__file__).resolve().parent
 for _p in (str(ROOT), str(SCRIPTS_DIR)):
     if _p not in sys.path:
@@ -331,6 +332,19 @@ def _pass_output_incomplete(kind: str, out: dict) -> str | None:
     return None
 
 
+def _resolve_debug_dir() -> Path:
+    """解析 LLM JSON 解析失败时的诊断输出目录。
+
+    - 若测试显式 patch 了 ``pipeline.ROOT``，尊重被重定向的 ``ROOT / "corpus" / "debug"``；
+    - 否则写入用户数据目录（``<user_data>/corpus/debug``，跟随 ``EXOSCRIBE_DATA_DIR`` /
+      ``NOVEL_LAB_DATA_DIR`` / ``XUAN_DATA_DIR``），既避免污染代码仓库 ``corpus/debug``，
+      也防止桌面安装版位于只读 ``Program Files`` 时写诊断文件抛 ``PermissionError`` 中断重试。
+    """
+    if ROOT != _REPO_ROOT:
+        return ROOT / "corpus" / "debug"
+    return llm_client.user_config_dir().parent / "corpus" / "debug"
+
+
 def _extract_output_schema_spec(template: str) -> str:
     """从 USER 模板中提取【输出 JSON 结构】及后续字段说明，确保模型拿到精确 JSON 契约。"""
     if not template:
@@ -423,11 +437,15 @@ def run_pass(kind: str, slices: dict, metrics: dict, dry_run: bool,
             }
             return out
         except (ValueError, json.JSONDecodeError) as e:  # noqa: PERF203
-            # 存原始输出便于诊断，然后带纠错提示重试
-            debug_dir = ROOT / "corpus" / "debug"
-            debug_dir.mkdir(parents=True, exist_ok=True)
-            (debug_dir / f"{kind}_attempt{attempt}.txt").write_text(r["text"], encoding="utf-8")
-            print(f"      ⚠ JSON 解析失败（{str(e)[:60]}），原始输出已存 corpus/debug/{kind}_attempt{attempt}.txt")
+            # 存原始输出便于诊断（写盘容错：只读安装目录或磁盘满时不得阻断自纠错重试）
+            debug_dir = _resolve_debug_dir()
+            try:
+                debug_dir.mkdir(parents=True, exist_ok=True)
+                debug_fp = debug_dir / f"{kind}_attempt{attempt}.txt"
+                debug_fp.write_text(r["text"], encoding="utf-8")
+                print(f"      ⚠ JSON 解析失败（{str(e)[:60]}），原始输出已存 {debug_fp}")
+            except OSError as io_err:
+                print(f"      ⚠ JSON 解析失败（{str(e)[:60]}），诊断文件写入跳过（{io_err}）")
             if attempt == 0:
                 system = system + "\n\n【重要】你上一次的输出不是合法 JSON。请只输出一个合法的 JSON 对象，不要任何解释文字、不要 markdown 围栏、不要中文键名。"
     raise RuntimeError(f"{kind} 多次调用未产出合格输出")

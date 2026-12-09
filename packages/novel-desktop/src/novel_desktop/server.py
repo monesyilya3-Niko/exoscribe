@@ -89,9 +89,13 @@ def write_service_file(host: str, port: int, *, token: str,
         "started_at": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
         "version": core_version,
     }
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, path)  # 原子替换，避免 CLI 读到半个文件
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, path)  # 原子替换，避免 CLI 读到半个文件
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     try:
         os.chmod(path, 0o600)
     except OSError:
@@ -484,8 +488,12 @@ class _Handler(BaseHTTPRequestHandler):
         ip = self.client_address[0]
         try:
             body = router.read_body(self)
-            username = str((body or {}).get("username", "")).strip()
-            password = str((body or {}).get("password", ""))
+            raw_user = (body or {}).get("username", "")
+            raw_pw = (body or {}).get("password", "")
+            if not isinstance(raw_user, str) or not isinstance(raw_pw, str):
+                raise ServiceError("username 与 password 必须为字符串", 400)
+            username = raw_user.strip()
+            password = raw_pw
             result = admin.authenticate(username, password, ip)
         except ServiceError as exc:
             self._send_json(router.err(exc.code, exc.message), exc.code)
@@ -1035,6 +1043,13 @@ class GuiServer:
         try:
             return self._start_inner()
         except Exception:
+            if getattr(self, "_httpd", None) is not None:
+                try:
+                    self._httpd.server_close()
+                except OSError:
+                    pass
+                self._httpd = None
+            clear_service_file()
             self._release_lock()
             raise
 

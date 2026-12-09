@@ -19,7 +19,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -38,18 +37,10 @@ class TestCountsAreNotPaged(unittest.TestCase):
         self._tmp = Path(tempfile.mkdtemp(prefix="count_paging_"))
         self._iso = _isolation.isolate_paths(self._tmp)
         self._iso.__enter__()
-        self.addCleanup(lambda: __import__("shutil").rmtree(self._tmp, ignore_errors=True))
+        self.addCleanup(lambda: _isolation.remove_tree(self._tmp))
         db.init_schema()
         asset_index.index.invalidate()
         config.ASSETS_ROOT.mkdir(parents=True, exist_ok=True)
-        # 隔离目录里资产目录叫 assets_root（生产叫 assets），而 resolve_rel_path
-        # 只对 ssets/ 前缀特殊处理，隔离环境会回落到 ROOT_DIR。这里把解析
-        # 桩成本地文件——本用例考的是「统计是否被分页截断」，不是路径解析。
-        self._patch = mock.patch.object(
-            migrate, 'resolve_rel_path',
-            side_effect=lambda p: config.ASSETS_ROOT / Path(str(p)).name)
-        self._patch.start()
-        self.addCleanup(self._patch.stop)
 
         for i in range(self.N):
             # 用真实命名模式，让 infer_kind 判定为 voice（否则类型推断不出来）

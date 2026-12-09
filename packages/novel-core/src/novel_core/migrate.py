@@ -438,31 +438,49 @@ def _resync_json_from_db() -> int:
 # ---------------------------------------------------------------------------
 
 def rel_path(fp: Path) -> str:
-    """相对化路径（相对 ROOT_DIR），回退为 <目录名>/<文件名>。
+    """相对化路径：优先映射受管数据根（assets/reports/corpus），其次相对 ROOT_DIR。
 
-    用户数据目录（%LOCALAPPDATA%/暮冬念春 等）永不在 ROOT_DIR 下，
-    直接 fp.relative_to(config.ROOT_DIR) 在生产环境必抛 ValueError。
+    用户数据目录（%LOCALAPPDATA%/暮冬念春）或测试隔离目录（如 assets_root/）不在
+    ROOT_DIR 下，且可能含子目录（如 ``assets/<book_id>/...``）。统一编码为规范前缀
+    ``assets/...`` / ``reports/...`` / ``corpus/...``，确保与 ``resolve_rel_path`` 严格互逆。
     """
     try:
         return str(fp.relative_to(config.ROOT_DIR))
     except ValueError:
-        return f"{fp.parent.name}/{fp.name}"
+        pass
+    for prefix, base in (
+        ("assets", config.ASSETS_ROOT),
+        ("reports", config.REPORTS_DIR),
+        ("corpus", config.CORPUS_DIR),
+    ):
+        try:
+            sub = fp.relative_to(base)
+            return str(Path(prefix) / sub)
+        except ValueError:
+            continue
+    return f"{fp.parent.name}/{fp.name}"
 
 
 def resolve_rel_path(rel: str) -> Path:
     """rel_path 的逆操作：把库里存的相对路径还原为真实文件位置。
 
-    rel_path 对 ROOT_DIR 之外（用户数据目录下）的 assets/reports/corpus
-    存的是 ``<目录名>/<文件名>`` 回退形式；若调用方直接 ``ROOT_DIR / rel``
-    解析，会读到仓库副本（可能过期）甚至不存在的文件。这里按目录名前缀
-    映射回真实根目录（ASSETS_ROOT / REPORTS_DIR / CORPUS_DIR）。
-    不以三者开头的真相对路径仍按 ROOT_DIR 解析，保持向后兼容。
+    同时支持规范前缀（``assets`` / ``reports`` / ``corpus``）以及当前配置目录自身的
+    末段目录名（如隔离环境下的 ``assets_root`` / ``reports_dir`` / ``corpus_dir``）。
     """
-    parts = Path(rel).parts
+    p = Path(rel)
+    if p.is_absolute():
+        return p
+    parts = p.parts
     if len(parts) >= 2:
-        base = {"assets": config.ASSETS_ROOT,
-                "reports": config.REPORTS_DIR,
-                "corpus": config.CORPUS_DIR}.get(parts[0])
+        mapping = {
+            "assets": config.ASSETS_ROOT,
+            "reports": config.REPORTS_DIR,
+            "corpus": config.CORPUS_DIR,
+            config.ASSETS_ROOT.name: config.ASSETS_ROOT,
+            config.REPORTS_DIR.name: config.REPORTS_DIR,
+            config.CORPUS_DIR.name: config.CORPUS_DIR,
+        }
+        base = mapping.get(parts[0])
         if base is not None:
             return base.joinpath(*parts[1:])
     return config.ROOT_DIR / rel
