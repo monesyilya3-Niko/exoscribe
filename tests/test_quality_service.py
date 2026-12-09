@@ -14,6 +14,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
+
+import _isolation  # noqa: E402
 
 from gui import config, quality_service  # noqa: E402
 from gui.services import ServiceError, detect_asset_kind  # noqa: E402
@@ -125,7 +130,7 @@ def tearDownModule():
     for name, value in _SAVED.items():
         setattr(config, name, value)
     if _TMP:
-        shutil.rmtree(_TMP, ignore_errors=True)
+        _isolation.remove_tree(Path(_TMP))
 
 
 class TestResolveChapterTarget(unittest.TestCase):
@@ -524,11 +529,11 @@ class TestQcSubmitNoDeadlock(unittest.TestCase):
         self.assertEqual(r["status"], "running")
         self.assertLess(elapsed, 5.0, f"qc() 提交耗时 {elapsed:.1f}s——疑似锁自死锁回归")
         # 等后台线程收尾，避免泄漏到其他用例
-        for _ in range(30):
+        for _ in range(600):
             st = quality_service.qc_task_state(r["task_id"])
             if st["status"] in ("done", "error"):
                 break
-            time.sleep(1)
+            time.sleep(0.05)
         self.assertEqual(st["status"], "done")
 
 

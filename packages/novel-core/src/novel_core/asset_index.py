@@ -897,11 +897,15 @@ class AssetIndex:
 
     def _list_from_scan(self, kind: str | None, genre: str | None,
                         book_id: str | None, offset: int, limit: int) -> dict[str, Any]:
-        """扫描回退：阶段一行为（无 genre/book_id 过滤，报告/书也纳入）。"""
+        """扫描回退：无 SQLite 时按磁盘扫描并支持 kind/genre/book_id 过滤。"""
         data = self.scan()
         items = data["items"]
         if kind is not None:
             items = [it for it in items if it["kind"] == kind]
+        if genre is not None:
+            items = [it for it in items if it.get("genre") == genre]
+        if book_id is not None:
+            items = [it for it in items if it.get("book_id") == book_id]
         total = len(items)
         return {"total": total, "items": items[offset:offset + limit]}
 
@@ -1088,11 +1092,10 @@ class AssetIndex:
             return {k: v for k, v in counts.items() if k in ASSET_KINDS}
 
         if self._db_ready():
-            counts = db.count_by_kind()
             assets_by_kind = _real_kinds_only(self.count_by_kind())
             return {
                 "total_books": len(db.get_books()),
-                "total_genre_packs": counts.get("genre_pack", 0),
+                "total_genre_packs": assets_by_kind.get("genre_pack", 0),
                 "total_reports": self._report_total(),
                 "total_assets": _asset_total(assets_by_kind),
                 "assets_by_kind": assets_by_kind,

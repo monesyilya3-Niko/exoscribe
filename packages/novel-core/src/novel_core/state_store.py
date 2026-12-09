@@ -174,12 +174,18 @@ def load_state(book_id: str) -> dict[str, Any]:
 
 def _load_state_unlocked(book_id: str, path: Path) -> dict[str, Any]:
     """``load_state`` 的无锁版本（调用方已持有 ``path`` 的按路径锁）。"""
+    if not path.is_file():
+        return new_state(book_id, "")
     try:
         with path.open("r", encoding="utf-8") as fh:
-            return json.load(fh)
+            data = json.load(fh)
     except (json.JSONDecodeError, OSError) as exc:
         _log.warning(f"状态文件损坏，按空白状态重建 book_id={book_id} ({path.name}): {exc}")
         return new_state(book_id, "")
+    if not isinstance(data, dict):
+        _log.warning(f"状态文件非 JSON 对象，按空白状态重建 book_id={book_id} ({path.name}): {type(data).__name__}")
+        return new_state(book_id, "")
+    return data
 
 
 def _save_state_json(state: dict[str, Any]) -> None:
@@ -292,7 +298,20 @@ def update_state(book_id: str) -> Iterator[dict[str, Any]]:
     path = state_path_for(book_id)
     with _path_lock(path):
         # 走无锁版本：外层已持有 path 的锁，再调 load_state 会自死锁。
-        state = _load_state_unlocked(book_id, path)
+        # 新目录缺失时对齐 load_state 的 L2 兼容回退（STATE_ROOT 旧路径），防止抹空历史批进度；
+        # 若测试环境将 STATE_JSON_DIR 与 STATE_ROOT 指到同一目录，绝不重复抢同一把非重入锁。
+        if path.is_file():
+            state = _load_state_unlocked(book_id, path)
+        else:
+            legacy = legacy_state_path_for(book_id)
+            if legacy.is_file():
+                if str(legacy) == str(path):
+                    state = _load_state_unlocked(book_id, legacy)
+                else:
+                    with _path_lock(legacy):
+                        state = _load_state_unlocked(book_id, legacy)
+            else:
+                state = new_state(book_id, "")
         yield state
         state["book_id"] = book_id
         try:
@@ -427,7 +446,8 @@ def list_books_summary() -> list[dict[str, Any]]:
             continue
         if not isinstance(data, dict) or "book_id" not in data:
             continue
-        chapter_states = data.get("chapter_states", {})
+        raw_cs = data.get("chapter_states")
+        chapter_states = raw_cs if isinstance(raw_cs, dict) else {}
         done = sum(1 for v in chapter_states.values()
                    if isinstance(v, dict) and v.get("status") == "success")
         summaries.append({

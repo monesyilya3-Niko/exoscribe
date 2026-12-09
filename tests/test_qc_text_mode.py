@@ -35,7 +35,11 @@ class TestQcTextMode(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls._iso.__exit__(None, None, None)
-        cls._tmp.cleanup()
+        _isolation.remove_tree(Path(cls._tmp.name))
+        try:
+            cls._tmp.cleanup()
+        except OSError:
+            pass
 
     def test_materialized_file_is_loadable(self):
         """落到 scratch 的文件必须能被 chapter_loader 识别出章号。"""
@@ -65,7 +69,7 @@ class TestQcTextMode(unittest.TestCase):
                                  f"粘贴文本质检失败：{st.get('error')}")
                 self.assertIsNotNone(st.get("verdict"))
                 return
-            time.sleep(0.5)
+            time.sleep(0.05)
         self.fail("质检任务在 90s 内未结束")
 
 

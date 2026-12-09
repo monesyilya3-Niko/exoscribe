@@ -37,7 +37,8 @@ def _format_book_dict(r: db.RowLike) -> dict[str, Any]:
     """格式化书籍档案字典，注入前端强契约 camelCase 字段，实现双向完全兼容。"""
     d = dict(r)
     try:
-        d["meta"] = json.loads(d.get("meta_json") or "{}")
+        parsed = json.loads(d.get("meta_json") or "{}")
+        d["meta"] = parsed if isinstance(parsed, dict) else {}
     except Exception:
         d["meta"] = {}
     meta = d["meta"]
@@ -122,6 +123,23 @@ def create_or_update_book(
         raise ServiceError("book_id 必须为非空字符串", 400)
     if not title or not isinstance(title, str):
         raise ServiceError("title 必须为非空字符串", 400)
+    for _fname, _fval in (
+        ("source_path", source_path),
+        ("genre", genre),
+        ("platform", platform),
+        ("status", status),
+    ):
+        if not isinstance(_fval, str):
+            raise ServiceError(f"{_fname} 必须为字符串", 400)
+    for _iname, _ival in (
+        ("total_chapters", total_chapters),
+        ("total_chars", total_chars),
+        ("analyzed_chapters", analyzed_chapters),
+    ):
+        if isinstance(_ival, bool) or not isinstance(_ival, int) or _ival < 0:
+            raise ServiceError(f"{_iname} 必须为非负整数", 400)
+    if meta is not None and not isinstance(meta, dict):
+        raise ServiceError("meta 必须为 JSON 对象", 400)
 
     now = _now_iso()
     meta_str = json.dumps(meta or {}, ensure_ascii=False)
@@ -223,6 +241,11 @@ def _format_chain_dict(r: db.RowLike) -> dict[str, Any]:
     return d
 
 
+def _escape_like(val: str) -> str:
+    """转义 SQLite LIKE 通配符（\\ / % / _），配合 ESCAPE '\\\\' 做字面量包含检索。"""
+    return val.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def list_assets(
     book_id: str | None = None,
     category: str | None = None,
@@ -232,6 +255,11 @@ def list_assets(
     query: str | None = None,
 ) -> list[dict[str, Any]]:
     """查询结构化精华资产列表（支持同义词归一化与全文关键字检索）。"""
+    if tag is not None and not isinstance(tag, str):
+        raise ServiceError("tag 必须为字符串", 400)
+    if query is not None and not isinstance(query, str):
+        raise ServiceError("query 必须为字符串", 400)
+
     conn = db.get_conn()
     sql = "SELECT * FROM essence_assets"
     conds: list[str] = []
@@ -256,13 +284,17 @@ def list_assets(
         conds.append("platform = ?")
         params.append(platform)
     if tag:
-        conds.append("tags LIKE ?")
-        params.append(f"%{tag}%")
+        conds.append("tags LIKE ? ESCAPE '\\'")
+        params.append(f"%{_escape_like(tag)}%")
     if query:
         q_clean = query.strip()
-        conds.append("(title LIKE ? OR tags LIKE ? OR summary LIKE ? OR content LIKE ?)")
-        q_p = f"%{q_clean}%"
-        params.extend([q_p, q_p, q_p, q_p])
+        if q_clean:
+            conds.append(
+                "(title LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\' "
+                "OR summary LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')"
+            )
+            q_p = f"%{_escape_like(q_clean)}%"
+            params.extend([q_p, q_p, q_p, q_p])
 
     if conds:
         sql += " WHERE " + " AND ".join(conds)

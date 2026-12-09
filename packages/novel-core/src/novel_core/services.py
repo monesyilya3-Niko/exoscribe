@@ -1403,10 +1403,14 @@ def get_asset(book_id: str, chapter_index: int, batch_index: int, pass_name: str
     if not ap.is_file():
         return {}
     try:
-        return json.loads(ap.read_text(encoding="utf-8-sig"))
+        data = json.loads(ap.read_text(encoding="utf-8-sig"))
     except (json.JSONDecodeError, OSError) as exc:
         _log.warning(f"pass 资产加载失败，按空结果返回 {ap.name}: {exc}")
         return {}
+    if not isinstance(data, dict):
+        _log.warning(f"pass 资产非 JSON 对象，按空结果返回 {ap.name}: {type(data).__name__}")
+        return {}
+    return data
 
 
 def get_status(book_id: str | None = None) -> dict[str, Any]:
@@ -1686,9 +1690,13 @@ def save_takeover_pass(book_id: str, pass_name: Any, content: Any) -> dict[str, 
     raw_dir = config.CORPUS_DIR / "raw" / bid
     raw_dir.mkdir(parents=True, exist_ok=True)
     raw_fp = raw_dir / f"{p}.json"
-    tmp_fp = raw_fp.with_name(f"{raw_fp.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp_fp.write_text(json.dumps(parsed, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp_fp, raw_fp)
+    tmp_fp = raw_fp.with_name(f".{raw_fp.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        tmp_fp.write_text(json.dumps(parsed, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp_fp, raw_fp)
+    except BaseException:
+        tmp_fp.unlink(missing_ok=True)
+        raise
 
     return {
         "book_id": bid,
@@ -1741,9 +1749,9 @@ def generate_book_reports(
         body_genre
         or (str(db_rows[0].get("genre") or "").strip() if db_rows else "")
         or str(st_loaded.get("genre") or "").strip()
-        or str((existing_voice.get("meta") or {}).get("genre") or "").strip()
-        or str((existing_craft.get("meta") or {}).get("genre") or "").strip()
-        or str((existing_struct.get("meta") or {}).get("genre") or "").strip()
+        or str(_card_meta(existing_voice).get("genre") or "").strip()
+        or str(_card_meta(existing_craft).get("genre") or "").strip()
+        or str(_card_meta(existing_struct).get("genre") or "").strip()
         or "unknown"
     )
     if len(resolved_genre) < 2:
@@ -1768,8 +1776,8 @@ def generate_book_reports(
     voice_now = _load_assembled_card(bid, "voice")
     craft_now = _load_assembled_card(bid, "craft")
     resolved_title = (
-        (voice_now.get("meta") or {}).get("source_title")
-        or (craft_now.get("meta") or {}).get("source_title")
+        _card_meta(voice_now).get("source_title")
+        or _card_meta(craft_now).get("source_title")
         or (db_rows[0].get("title") if db_rows else None)
         or st_loaded.get("title")
         or (mem_book or {}).get("title")
@@ -2131,11 +2139,23 @@ def _load_assembled_card(book_id: str, card_type: str) -> dict[str, Any]:
             fp = d / fname
             if fp.is_file():
                 try:
-                    return json.loads(fp.read_text(encoding="utf-8-sig"))
+                    data = json.loads(fp.read_text(encoding="utf-8-sig"))
                 except (json.JSONDecodeError, OSError) as exc:
                     _log.warning(f"资产卡加载失败 {fp.name}: {exc}")
                     continue
+                if not isinstance(data, dict):
+                    _log.warning(f"资产卡非 JSON 对象，跳过 {fp.name}: {type(data).__name__}")
+                    continue
+                return data
     return {}
+
+
+def _card_meta(card: Any) -> dict[str, Any]:
+    """安全读取资产卡的 meta 字典（防止磁盘 JSON 中 meta 为非对象导致 500）。"""
+    if not isinstance(card, dict):
+        return {}
+    m = card.get("meta")
+    return m if isinstance(m, dict) else {}
 
 
 def get_book_results(book_id: str) -> dict[str, Any]:
@@ -2152,7 +2172,7 @@ def get_book_results(book_id: str) -> dict[str, Any]:
     commercial = _load_assembled_card(book_id, "commercial")
     craft = _load_assembled_card(book_id, "craft")
 
-    title = (voice.get("meta") or {}).get("source_title", book_id)
+    title = _card_meta(voice).get("source_title", book_id)
 
     # 报告关联：reports 目录下 `<stem>-拆书报告.md` / `<stem>-笔法分析.md`。
     # 2026-11-23：CLI/迁移产出的报告以**书名**为 stem，GUI 以 book_id 为 stem；
@@ -2468,9 +2488,13 @@ def _assemble_after_analysis(book_id: str, genre: str,
         if errs:
             _log.warning("组装卡未通过校验，跳过落盘 %s: %s", fp.name, errs[:3])
             return
-        tmp = fp.with_name(fp.name + ".tmp")
-        tmp.write_text(_json.dumps(card, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, fp)
+        tmp = fp.with_name(f".{fp.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            tmp.write_text(_json.dumps(card, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, fp)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
         try:
             _migrate.sync_asset(fp)
         except Exception as exc:  # noqa: BLE001 - 索引失败不影响文件本身
@@ -2574,8 +2598,8 @@ def _generate_reports_inner(book_id: str, book: dict[str, Any]) -> None:
         _log.debug("读取报告书名回退跳过 %s: %s", book_id, exc)
     state_title = state_store.load_state(book_id).get("title")
     title = (
-        (voice.get("meta") or {}).get("source_title")
-        or (craft.get("meta") or {}).get("source_title")
+        _card_meta(voice).get("source_title")
+        or _card_meta(craft).get("source_title")
         or book_dict.get("title")
         or db_title
         or state_title
@@ -2629,9 +2653,13 @@ def _generate_reports_inner(book_id: str, book: dict[str, Any]) -> None:
     #    配合，并发 _watch 也只会完整覆盖，不会交错。
     def _atomic_write_text(fp: Path, text: str) -> None:
         # tmp 名唯一：即使未来有锁外并发写，也不互相抢占 tmp。
-        tmp = fp.with_name(f"{fp.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, fp)
+        tmp = fp.with_name(f".{fp.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, fp)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
 
     from . import migrate as _migrate
 

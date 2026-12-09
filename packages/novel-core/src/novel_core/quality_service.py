@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -179,7 +180,6 @@ def _copy_external_chapter_dir(root: Path, scratch_dir: Path) -> Path:
     信任边界没有扩大：旧实现早已允许任意本机绝对路径的单文件进质检，这里只是把
     同一能力对齐到"整本书在一个目录里、且不在 novel/corpus 下"的真实场景。
     """
-    import os
     import shutil
 
     is_chapter, excluded = engine_adapter.chapter_scan_rules()
@@ -335,6 +335,9 @@ def _checked_asset_path(ref: str, expected: str) -> Path | None:
     except (json.JSONDecodeError, OSError) as exc:
         _log.warning(f"资产加载失败，跳过该资产 {fp.name}: {exc}")
         return None
+    if not isinstance(data, dict):
+        _log.warning(f"资产不是 JSON 对象，跳过该资产 {fp.name}: {type(data).__name__}")
+        return None
     assert_asset_kind(data, expected, ref)
     return fp
 
@@ -365,20 +368,21 @@ def check(target: str | None = None, text: str | None = None,
         raise ServiceError("text 必须为字符串", 400)
     if target:
         fp = resolve_chapter_target(target)
-        if fp.is_dir():
-            raise ServiceError("check 需要单章文件，不是目录", 400)
-        # P2-8：corpus/novel 内文件此前无大小限制，大文件会 read_text 到 MemoryError。
-        # 与外部文件分支统一 50MB 上限。
         try:
-            if fp.stat().st_size > 50 * 1024 * 1024:
-                raise ServiceError("文件超过 50MB 上限", 400)
-        except OSError as exc:
-            raise ServiceError(f"读取章节失败: {exc}", 400) from exc
-        try:
-            # 走引擎侧的统一解码（UTF-8 → GBK）：只认 UTF-8 会把大量真稿判成"读不了"
-            text = engine_adapter.read_chapter_text(fp)
-        except (UnicodeError, OSError) as exc:
-            raise ServiceError(f"读取章节失败: {exc}", 400) from exc
+            if fp.is_dir():
+                raise ServiceError("check 需要单章文件，不是目录", 400)
+            # P2-8：corpus/novel 内文件此前无大小限制，大文件会 read_text 到 MemoryError。
+            # 与外部文件分支统一 50MB 上限。
+            try:
+                if fp.stat().st_size > 50 * 1024 * 1024:
+                    raise ServiceError("文件超过 50MB 上限", 400)
+            except OSError as exc:
+                raise ServiceError(f"读取章节失败: {exc}", 400) from exc
+            try:
+                # 走引擎侧的统一解码（UTF-8 → GBK）：只认 UTF-8 会把大量真稿判成"读不了"
+                text = engine_adapter.read_chapter_text(fp)
+            except (UnicodeError, OSError) as exc:
+                raise ServiceError(f"读取章节失败: {exc}", 400) from exc
         finally:
             _cleanup_external_copy(fp)  # P1-5：外部隔离副本用后即删
 
@@ -391,6 +395,9 @@ def check(target: str | None = None, text: str | None = None,
         if gp_fp:
             try:
                 gp_data = json.loads(gp_fp.read_text(encoding="utf-8-sig"))
+                if not isinstance(gp_data, dict):
+                    _log.warning(f"题材包不是 JSON 对象，本次检查忽略 {gp_fp.name}: {type(gp_data).__name__}")
+                    gp_data = None
             except (json.JSONDecodeError, OSError) as exc:
                 _log.warning(f"题材包加载失败，本次检查不带题材约束 {gp_fp.name}: {exc}")
 
@@ -402,15 +409,18 @@ def check(target: str | None = None, text: str | None = None,
         if voice_fp:
             try:
                 voice_data = json.loads(voice_fp.read_text(encoding="utf-8-sig"))
-                # 内容契约：voice 参数只接受 voice 卡（distilled/index 在此同步 400）。
-                assert_asset_kind(voice_data, "voice", voice)
-                cons = engine_adapter.score_text(voice_data, text, label=target or "粘贴文本")
-                raw = cons.get("raw", {})
-                result["consistency"] = {
-                    "score": cons["score"],
-                    "dims": {k: float(raw.get(k, 0)) for k in ("voice", "emotion", "narration", "banned", "imagery")},
-                    "details": cons.get("details", []),
-                }
+                if not isinstance(voice_data, dict):
+                    _log.warning(f"voice-card 不是 JSON 对象，跳过一致性打分 {voice_fp.name}: {type(voice_data).__name__}")
+                else:
+                    # 内容契约：voice 参数只接受 voice 卡（distilled/index 在此同步 400）。
+                    assert_asset_kind(voice_data, "voice", voice)
+                    cons = engine_adapter.score_text(voice_data, text, label=target or "粘贴文本")
+                    raw = cons.get("raw", {})
+                    result["consistency"] = {
+                        "score": cons["score"],
+                        "dims": {k: float(raw.get(k, 0)) for k in ("voice", "emotion", "narration", "banned", "imagery")},
+                        "details": cons.get("details", []),
+                    }
             except (json.JSONDecodeError, OSError) as exc:
                 _log.warning(f"voice-card 加载失败，跳过一致性打分 {voice_fp.name}: {exc}")
 
@@ -439,22 +449,19 @@ def book(target: str | None = None, text: str | None = None,
     chapter_dir: str | None = None
     scratch_fp: Path | None = None
     external_fp: Path | None = None
-    if target:
-        fp = resolve_chapter_target(target)
-        if _is_external_scratch_copy(fp):
-            external_fp = fp
-        if fp.is_file():
-            chapter_dir = str(fp.parent)
-        else:
-            chapter_dir = str(fp)
-    elif text:
-        _require_non_blank_text(text, where="book")
-        task_id = f"tmp-{uuid.uuid4().hex[:8]}"
-        scratch_fp = _materialize_text(text, task_id)
-        # HIGH：传单文件路径而非父目录（book_quality_check 支持 is_file）
-        chapter_dir = str(scratch_fp)
-
     try:
+        if target:
+            fp = resolve_chapter_target(target)
+            if _is_external_scratch_copy(fp):
+                external_fp = fp
+            chapter_dir = str(fp)
+        elif text:
+            _require_non_blank_text(text, where="book")
+            task_id = f"tmp-{uuid.uuid4().hex[:8]}"
+            scratch_fp = _materialize_text(text, task_id)
+            # HIGH：传单文件路径而非父目录（book_quality_check 支持 is_file）
+            chapter_dir = str(scratch_fp)
+
         return engine_adapter.book_quality_check(chapter_dir, voice_card_path=voice_path)
     finally:
         # MEDIUM：book() 的 scratch 也要清理（D3）
@@ -521,7 +528,12 @@ def list_qc_reports() -> list[dict[str, Any]]:
                 continue
             try:
                 data = json.loads(fp.read_text(encoding="utf-8-sig"))
-                created = (data.get("meta") or {}).get("created_at")
+                if not isinstance(data, dict):
+                    _log.warning(f"跳过非对象质检报告 {fp.name}: {type(data).__name__}")
+                    continue
+                raw_meta = data.get("meta")
+                meta = raw_meta if isinstance(raw_meta, dict) else {}
+                created = meta.get("created_at")
                 if not created:
                     created = datetime.fromtimestamp(fp.stat().st_mtime).isoformat(timespec="seconds")
                 reports.append({
@@ -705,15 +717,24 @@ def _run_qc_task(task_id: str, chapter_dir: str, voice_path: str | None,
         report = result.get("report", {})
         markdown = result.get("markdown", "")
 
-        # 落盘报告
+        # 落盘报告（原子写：唯一 .tmp + os.replace，异常时清理残留）
+        def _atomic_write(fp: Path, content: str) -> None:
+            tmp = fp.with_name(f".{fp.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            try:
+                tmp.write_text(content, encoding="utf-8")
+                os.replace(tmp, fp)
+            except BaseException:
+                tmp.unlink(missing_ok=True)
+                raise
+
         qc_dir = config.REPORTS_DIR / "qc"
         qc_dir.mkdir(parents=True, exist_ok=True)
         safe_name = _readable_target_name(display_target)
         # MEDIUM：文件名加 task_id 防止并发同名覆盖
         json_fp = qc_dir / f"{safe_name}-{task_id}-qc.json"
         md_fp = qc_dir / f"{safe_name}-{task_id}-qc.md"
-        json_fp.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-        md_fp.write_text(markdown, encoding="utf-8")
+        _atomic_write(json_fp, json.dumps(report, ensure_ascii=False, indent=2))
+        _atomic_write(md_fp, markdown)
 
         with _QUALITY_LOCK:
             all_issues = report.get("issues", []) or []
