@@ -752,6 +752,11 @@ def start_analysis(
 ) -> dict[str, Any]:
     """开始新分析或续传。串行跑，后台线程执行，SSE 推送进度。"""
     _get_book_or_raise(book_id)
+    if config.is_agent_direct_forced():
+        raise ServiceError(
+            "当前已启用纯 Agent 端模式（禁用外部模型），请使用离线接管拆书 /api/analyze/offline 或 novel analyze --mode agent",
+            400,
+        )
     if not engine_adapter.any_model_configured():
         raise ServiceError("未配置外部模型，请先运行 model_config.py 配置（PRD Q7：首版 GUI 仅支持已配置模型）", 400)
 

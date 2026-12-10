@@ -530,15 +530,37 @@ def delete_chain(chain_id: int) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 _CHAPTER_SPLIT_RE = re.compile(
-    r"(?m)^\s*(第\s*[0-9零〇一二三四五六七八九十百千万两]{1,8}\s*[章节回卷幕部]"
-    r"|Chapter\s+[0-9]+|楔子|序言|尾声|番外[0-9]*)\s*([^\n\r]*)$",
+    r"(?m)^\s*(?:#{1,6}\s*)?(第\s*[0-9零〇一二三四五六七八九十百千万两]{1,8}\s*[章节回卷幕部]"
+    r"|Chapter\s+[0-9]+|楔子|序章|序言|尾声|番外(?:[0-9零〇一二两三四五六七八九十]+)?)\s*([^\n\r]*)$",
     re.IGNORECASE
 )
+_ESSENCE_DIVIDER_RE = re.compile(r"^[\s=\-*_~—–·•#]+$")
+
+
+def _has_substantive_body(body: str) -> bool:
+    """排除空章及仅含分隔线（如 ``======``）的卷标/番外总标块（Round K E3）。"""
+    if not body or not body.strip():
+        return False
+    return any(
+        ln.strip() and not _ESSENCE_DIVIDER_RE.match(ln.strip())
+        for ln in body.splitlines()
+    )
+
+
+def _looks_like_chapter_heading(raw_title: str) -> bool:
+    """过滤正文叙事长句（如行首「第一节晚自习下课铃响了……」被误切为章节标题）。"""
+    s = raw_title.strip()
+    if not s or len(s) > 60:
+        return False
+    return not any(ch in s for ch in "。！？；…")
 
 
 def split_chapters_simple(text: str) -> list[tuple[str, str]]:
     """纯标准库智能切章，返回 [(title, content), ...] 列表。"""
-    matches = list(_CHAPTER_SPLIT_RE.finditer(text))
+    matches = [
+        m for m in _CHAPTER_SPLIT_RE.finditer(text)
+        if _looks_like_chapter_heading(m.group(0))
+    ]
     if not matches:
         # 无显式章名时，按约 3000 字分段
         step = 3000
@@ -550,11 +572,18 @@ def split_chapters_simple(text: str) -> list[tuple[str, str]]:
 
     chapters: list[tuple[str, str]] = []
     for i, m in enumerate(matches):
-        raw_title = m.group(0).strip()
+        raw_title = re.sub(r"^\s*#{1,6}\s*", "", m.group(0)).strip()
         start = m.end()
         end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
         body = text[start:end].strip()
-        chapters.append((raw_title, body))
+        if _has_substantive_body(body):
+            chapters.append((raw_title, body))
+    if not chapters:
+        for i, m in enumerate(matches):
+            raw_title = re.sub(r"^\s*#{1,6}\s*", "", m.group(0)).strip()
+            start = m.end()
+            end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+            chapters.append((raw_title, text[start:end].strip()))
     return chapters
 
 
@@ -570,8 +599,8 @@ def extract_macro_essence(
             raise ServiceError(f"{_field} 必须为字符串", 400)
     total_chars = len(text)
     chapters = split_chapters_simple(text)
-    # 过滤可能存在的卷标空章，确保真实章节有正文内容
-    valid_chapters = [c for c in chapters if c[1].strip()]
+    # 过滤可能存在的卷标空章与纯分隔线块，确保真实章节有正文内容
+    valid_chapters = [c for c in chapters if _has_substantive_body(c[1])]
     if not valid_chapters:
         valid_chapters = chapters
     total_chapters = len(valid_chapters)

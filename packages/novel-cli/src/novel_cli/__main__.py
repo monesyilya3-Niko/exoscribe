@@ -183,10 +183,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_book = add("book", "查询已导入书籍详情与章节索引")
     p_book.add_argument("book_id", help="书籍 ID")
 
-    p_analyze = add("analyze", "智能拆书（默认 auto：有 API Key 用外部模型，无 Key 自动切换 Agent 直接接管）")
+    p_analyze = add("analyze", "智能拆书（默认 auto；--mode agent 强制纯 Agent 端拆书，不调用外部模型）")
     p_analyze.add_argument("book_id", help="书籍 ID")
-    p_analyze.add_argument("--mode", choices=["auto", "offline", "start", "full"], default="auto",
-                           help="分析模式：auto（默认，有 Key 用外部 LLM 否则转 Agent 接管）/ offline / start / full")
+    p_analyze.add_argument("--mode", choices=["auto", "agent", "offline", "start", "full"], default="auto",
+                           help="分析模式：auto（默认）/ agent（纯 Agent 端直接接管）/ offline / start / full")
     p_analyze.add_argument("--genre", default="unknown", help="题材 slug")
     p_analyze.add_argument("--model", default=None, help="模型 ID")
     p_analyze.add_argument("--batch-size", type=int, default=None, help="批次字符上限")

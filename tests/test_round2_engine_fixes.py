@@ -611,7 +611,7 @@ class TestP1ValidatorsTrackersCheckersAndSecrets(unittest.TestCase):
                 },
             }
         )
-        self.assertIn("## 8 维技法深度拆解", md)
+        self.assertIn("## 10 维技法深度拆解", md)
         self.assertIn("- **伏笔回收率**：75%", md)
         self.assertIn("- **备注**：3.5", md)
         self.assertNotIn("350%", md)

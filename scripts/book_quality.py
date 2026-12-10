@@ -72,14 +72,17 @@ def check_duplicate_chapters(texts: dict) -> list:
     return issues
 
 
+_DIVIDER_PARA_RE = re.compile(r"^[\s=\-*_~—–·•#]+$")
+
+
 def check_duplicate_paragraphs(texts: dict) -> list:
-    """检测跨章重复段落（>30字完全相同）"""
+    """检测跨章重复段落（>30字完全相同，忽略纯分隔线装饰段）"""
     issues = []
     para_chapters = defaultdict(set)
     for ch, text in texts.items():
         for para in text.split('\n'):
             p = para.strip()
-            if len(p) > 30:
+            if len(p) > 30 and not _DIVIDER_PARA_RE.match(p):
                 para_chapters[p].add(ch)
     for para, chs in para_chapters.items():
         if len(chs) >= 2:
@@ -375,7 +378,11 @@ def check_word_padding(texts: dict) -> list:
     from collections import Counter
     for ch in chapters:
         text = texts[ch]
-        paras = [line.strip() for line in text.split('\n') if len(line.strip()) > 20]
+        paras = [
+            line.strip()
+            for line in text.split('\n')
+            if len(line.strip()) > 20 and not _DIVIDER_PARA_RE.match(line.strip())
+        ]
         for p, cnt in Counter(paras).items():
             if cnt >= 2:
                 issues.append({
@@ -613,9 +620,10 @@ def book_quality_check(chapter_dir: str, voice_card_path: str = None, prev_chapt
     """
     chapter_path = Path(chapter_dir)
 
-    # 加载章节文本（统一委托 chapter_loader：排除备份/构建目录 + 同章号冲突显式报错）
+    # 加载章节文本（统一委托 chapter_loader：排除备份/构建目录 + 同章号冲突显式报错；
+    # 传入单文件全本合集 TXT 时自动按多章切分，避免整本 30 万字被当作单章 Ch1 误报）
     try:
-        texts = chapter_loader.load_chapter_texts(chapter_path)
+        texts = chapter_loader.load_chapter_texts(chapter_path, split_combined_file=True)
     except chapter_loader.ChapterLoadError as exc:
         return {"error": str(exc), "error_type": "chapter_load"}
 

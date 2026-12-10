@@ -123,9 +123,28 @@ def split_chapters_all(text):
     return chapters
 
 
+_DIVIDER_LINE_RE = re.compile(r"^[\s=\-*_~—–·•#]+$")
+
+
+def _has_substantive_body(body: str) -> bool:
+    """判断正文块是否包含实质文本（排除空串及纯分隔线卷标块，如 ``======``）。
+
+    2026-12-09（Round K 实测修复 E3）：全本合集常见的分卷标题与番外总标题
+    （如 ``第一卷 凛冬相逢`` / ``番外篇（番外一—番外十）``）下方往往只有一条
+    ``====`` 分隔线，旧版仅判 ``b.strip()`` 会把 4 个卷标块误留成独立章节。
+    """
+    if not body or not body.strip():
+        return False
+    for ln in body.splitlines():
+        s = ln.strip()
+        if s and not _DIVIDER_LINE_RE.match(s):
+            return True
+    return False
+
+
 def split_chapters(text):
-    """把整本文本切成 (标题, 正文) 列表，过滤空章。"""
-    return [(t, b) for t, b in split_chapters_all(text) if b.strip()]
+    """把整本文本切成 (标题, 正文) 列表，过滤空章与纯分隔线卷标块。"""
+    return [(t, b) for t, b in split_chapters_all(text) if _has_substantive_body(b)]
 
 
 def detect_volumes(chapters):

@@ -187,11 +187,35 @@ def _copy_external_chapter_dir(root: Path, scratch_dir: Path) -> Path:
     copied = 0
     total_bytes = 0
     skipped_links = 0
+    extra_candidates: list[tuple[Path, Path]] = []
 
     def _abort(msg: str) -> None:
         """超限/出错时把已经复制了一半的 scratch 副本删掉，别留垃圾。"""
         shutil.rmtree(scratch_dir, ignore_errors=True)
         raise ServiceError(msg, 400)
+
+    def _copy_one(src: Path, rel: Path) -> None:
+        nonlocal copied, total_bytes
+        try:
+            size = src.stat().st_size
+        except OSError as exc:
+            _abort(f"读取章节失败: {rel}（{exc}）")
+        if size > _EXTERNAL_MAX_FILE_BYTES:
+            _abort(f"单章文件超过 50MB 上限：{rel}")
+        if copied + 1 > _EXTERNAL_MAX_FILES or total_bytes + size > _EXTERNAL_MAX_BYTES:
+            _abort(
+                f"外部目录超出上限（最多 {_EXTERNAL_MAX_FILES} 个章节文件、"
+                f"{_EXTERNAL_MAX_BYTES // 1048576}MB）：{root}")
+        dest = dest_root / rel
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest)
+        except OSError as exc:
+            # 深层路径撞 MAX_PATH / 目标盘满 / 源文件被占用：都得变成
+            # 400 并清掉半份副本，而不是 FileNotFoundError 冒到路由层变 500。
+            _abort(f"复制章节失败: {rel}（{exc}）")
+        copied += 1
+        total_bytes += size
 
     walked_dirs = 0
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
@@ -210,33 +234,23 @@ def _copy_external_chapter_dir(root: Path, scratch_dir: Path) -> Path:
         for name in sorted(filenames):
             # 2026-11-04：与加载器同一判定（扩展名 + 能解析出章号），
             # 避免把 设定.md / readme.md 这类笔记也复制进副本
-            if not is_chapter(name):
-                continue
-            src = Path(dirpath) / name
-            if src.is_symlink():
-                skipped_links += 1
-                continue
-            rel = src.relative_to(root)
-            try:
-                size = src.stat().st_size
-            except OSError as exc:
-                _abort(f"读取章节失败: {rel}（{exc}）")
-            if size > _EXTERNAL_MAX_FILE_BYTES:
-                _abort(f"单章文件超过 50MB 上限：{rel}")
-            if copied + 1 > _EXTERNAL_MAX_FILES or total_bytes + size > _EXTERNAL_MAX_BYTES:
-                _abort(
-                    f"外部目录超出上限（最多 {_EXTERNAL_MAX_FILES} 个章节文件、"
-                    f"{_EXTERNAL_MAX_BYTES // 1048576}MB）：{root}")
-            dest = dest_root / rel
-            try:
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, dest)
-            except OSError as exc:
-                # 深层路径撞 MAX_PATH / 目标盘满 / 源文件被占用：都得变成
-                # 400 并清掉半份副本，而不是 FileNotFoundError 冒到路由层变 500。
-                _abort(f"复制章节失败: {rel}（{exc}）")
-            copied += 1
-            total_bytes += size
+            if is_chapter(name):
+                src = Path(dirpath) / name
+                if src.is_symlink():
+                    skipped_links += 1
+                    continue
+                _copy_one(src, src.relative_to(root))
+            elif engine_adapter.is_extra_chapter_filename(name):
+                src = Path(dirpath) / name
+                if src.is_symlink():
+                    skipped_links += 1
+                    continue
+                extra_candidates.append((src, src.relative_to(root)))
+
+    # 2026-12-09（Round K 修复 E2）：目录内无任何正文章节但存在独立番外包时回退复制番外
+    if copied == 0 and extra_candidates:
+        for src, rel in extra_candidates:
+            _copy_one(src, rel)
 
     if copied == 0:
         raise ServiceError(

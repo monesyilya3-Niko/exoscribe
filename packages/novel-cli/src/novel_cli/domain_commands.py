@@ -210,19 +210,22 @@ def check_llm_availability(client, model_id: str | None = None) -> dict[str, Any
     data = client.get("/api/config/models") or {}
     models = list(data.get("models") or [])
     any_configured = bool(data.get("any_configured"))
-    any_ready = bool(data.get("any_ready"))
+    external_disabled = bool(data.get("external_models_disabled"))
+    any_ready = False if external_disabled else bool(data.get("any_ready"))
 
     if model_id:
         matched = next((m for m in models if isinstance(m, dict) and m.get("id") == model_id), None)
         if matched is None:
             raise CommandError(f"模型 '{model_id}' 不存在", kind="usage", exit_code=2)
-        ready = bool(any_ready and matched.get("ready", matched.get("has_key")))
+        ready = False if external_disabled else bool(any_ready and matched.get("ready", matched.get("has_key")))
     else:
         ready = any_ready
 
     return {
         "ready": ready,
         "execution_mode": "api_key" if ready else "agent_direct",
+        "external_models_disabled": external_disabled,
+        "configured_execution_mode": str(data.get("configured_execution_mode") or "auto"),
         "any_configured": any_configured,
         "any_ready": any_ready,
         "selected_model": model_id,
@@ -324,17 +327,40 @@ def run_smart_analyze(
         res["used_api_key"] = False
         return res
 
+    if resolved_mode in ("agent", "agent_direct"):
+        offline = client.post("/api/analyze/offline", {"book_id": book_id, "genre": resolved_genre})
+        takeover = run_takeover_status(client, book_id)
+        out_agent: dict[str, Any] = {
+            "book_id": book_id,
+            "genre": resolved_genre,
+            "execution_mode": "agent_direct",
+            "used_api_key": False,
+            "reason": "已指定纯 Agent 端拆书模式（不调用外部模型，由当前 Agent 使用自身模型推理）",
+            "offline": offline,
+            "takeover": takeover,
+            "next_steps": _build_takeover_next_steps(book_id, resolved_genre, takeover.get("next_pass")),
+        }
+        if include_prompt and takeover.get("next_pass"):
+            out_agent["first_prompt"] = run_takeover_get(client, book_id, takeover["next_pass"])
+        return out_agent
+
     if resolved_mode == "auto":
         avail = check_llm_availability(client, model_id=model_id)
         if not avail["ready"]:
             offline = client.post("/api/analyze/offline", {"book_id": book_id, "genre": resolved_genre})
             takeover = run_takeover_status(client, book_id)
+            reason = (
+                "已启用全局纯 Agent 端模式（禁用外部模型），直接由当前 Agent 接管拆书"
+                if avail.get("external_models_disabled")
+                else "未检测到可用外部模型 API Key，已自动切换为 Agent 直接接管拆书模式"
+            )
             out: dict[str, Any] = {
                 "book_id": book_id,
                 "genre": resolved_genre,
                 "execution_mode": "agent_direct",
                 "used_api_key": False,
-                "reason": "未检测到可用外部模型 API Key，已自动切换为 Agent 直接接管拆书模式",
+                "external_models_disabled": bool(avail.get("external_models_disabled")),
+                "reason": reason,
                 "offline": offline,
                 "takeover": takeover,
                 "next_steps": _build_takeover_next_steps(book_id, resolved_genre, takeover.get("next_pass")),
@@ -430,7 +456,7 @@ def run_smart_generate(
             inj_body["genre_pack"] = genre_pack
         return dict(client.post("/api/writing/inject", inj_body) or {})
 
-    if resolved_mode == "agent":
+    if resolved_mode in ("agent", "agent_direct"):
         inj = _inject_for_agent()
         return {
             **inj,
@@ -464,15 +490,22 @@ def run_smart_generate(
     res = dict(client.post("/api/writing/generate", gen_body) or {})
     if res.get("mode") == "no_model" or res.get("status") == "degraded":
         if resolved_mode == "api":
-            raise CommandError(
-                "未检测到可用外部模型 API Key；若需由当前 Agent 直接写作，请改用 --mode auto 或 --mode agent",
-                kind="runtime", exit_code=1,
+            msg = (
+                "当前已启用全局纯 Agent 端模式（禁用外部模型）；若需由当前 Agent 直接写作，请改用 --mode auto 或 --mode agent"
+                if res.get("external_models_disabled")
+                else "未检测到可用外部模型 API Key；若需由当前 Agent 直接写作，请改用 --mode auto 或 --mode agent"
             )
+            raise CommandError(msg, kind="runtime", exit_code=1)
+        reason = (
+            "已启用全局纯 Agent 端模式（禁用外部模型），直接由当前 Agent 使用自身模型写作"
+            if res.get("external_models_disabled")
+            else "未检测到可用外部模型 API Key，已自动切换为 Agent 直接写作模式"
+        )
         return {
             **res,
             "execution_mode": "agent_direct",
             "used_api_key": False,
-            "reason": "未检测到可用外部模型 API Key，已自动切换为 Agent 直接写作模式",
+            "reason": reason,
             "next_steps": _agent_writing_next_steps(project, cno),
         }
 

@@ -154,9 +154,11 @@ def system_status() -> dict[str, Any]:
     assets_count = len(list(config.ASSETS_ROOT.glob("*.json"))) if config.ASSETS_ROOT.is_dir() else 0
     reports_count = len(list(config.REPORTS_DIR.rglob("*.md"))) if config.REPORTS_DIR.is_dir() else 0
 
-    # 模型状态
+    # 模型状态（尊重全局纯 Agent 端模式：禁用外部模型时 ready=False 且 execution_mode=agent_direct）
     model_configured = engine_adapter.any_model_configured()
-    model_ready = engine_adapter.any_model_ready()
+    raw_model_ready = engine_adapter.any_model_ready()
+    external_disabled = config.is_agent_direct_forced()
+    model_ready = False if external_disabled else raw_model_ready
     models = engine_adapter.list_models() if model_configured else []
 
     # 书目
@@ -199,13 +201,15 @@ def system_status() -> dict[str, Any]:
         "model": {
             "configured": model_configured,
             "ready": model_ready,
-            "execution_mode": "api_key" if model_ready else "agent_direct",
+            "execution_mode": "agent_direct" if external_disabled else ("api_key" if model_ready else "agent_direct"),
+            "configured_execution_mode": config.resolve_execution_mode(),
+            "external_models_disabled": external_disabled,
             "models": [
                 {
                     "id": m.get("id", ""),
                     "name": m.get("model_name", ""),
                     "has_key": bool(m.get("has_key")),
-                    "ready": bool(m.get("ready", m.get("has_key"))),
+                    "ready": False if external_disabled else bool(m.get("ready", m.get("has_key"))),
                 }
                 for m in models
             ] if models else [],
@@ -308,12 +312,16 @@ def compliance_scan(voice: str | None = None,
 def model_info() -> dict[str, Any]:
     """模型配置信息（脱敏展示）。"""
     configured = engine_adapter.any_model_configured()
-    ready = engine_adapter.any_model_ready()
+    raw_ready = engine_adapter.any_model_ready()
+    external_disabled = config.is_agent_direct_forced()
+    ready = False if external_disabled else raw_ready
     models = engine_adapter.list_models() if configured else []
     return {
         "configured": configured,
         "ready": ready,
-        "execution_mode": "api_key" if ready else "agent_direct",
+        "execution_mode": "agent_direct" if external_disabled else ("api_key" if ready else "agent_direct"),
+        "configured_execution_mode": config.resolve_execution_mode(),
+        "external_models_disabled": external_disabled,
         "models": [
             {
                 # engine_adapter.list_models 返回键为 id / model_name / protocol
@@ -322,7 +330,7 @@ def model_info() -> dict[str, Any]:
                 "protocol": m.get("protocol", ""),
                 "roles": m.get("roles", []),
                 "has_key": bool(m.get("has_key")),
-                "ready": bool(m.get("ready", m.get("has_key"))),
+                "ready": False if external_disabled else bool(m.get("ready", m.get("has_key"))),
             }
             for m in models
         ],
@@ -390,6 +398,7 @@ def get_settings() -> dict[str, Any]:
     return {
         "port": config.resolve_port(),
         "batch_size": config.batch_size_from_env(),
+        "execution_mode": config.resolve_execution_mode(),
         "thresholds": {
             "consistency_target": thresholds.get("consistency_target", 90),
             "quality_pass_line": thresholds.get("quality_pass_line", 75),
@@ -415,6 +424,8 @@ def get_settings() -> dict[str, Any]:
             "EXOSCRIBE_PORT": os.environ.get("EXOSCRIBE_PORT", ""),
             "NOVEL_LAB_GUI_PORT": os.environ.get("NOVEL_LAB_GUI_PORT", ""),
             "NOVEL_LAB_GUI_BATCH_SIZE": os.environ.get("NOVEL_LAB_GUI_BATCH_SIZE", ""),
+            "EXOSCRIBE_EXECUTION_MODE": os.environ.get("EXOSCRIBE_EXECUTION_MODE", ""),
+            "NOVEL_LAB_EXECUTION_MODE": os.environ.get("NOVEL_LAB_EXECUTION_MODE", ""),
         },
         "saved": saved,
     }
@@ -478,6 +489,16 @@ def update_settings(updates: dict[str, Any]) -> dict[str, Any]:
             if isinstance(val, bool) or not isinstance(val, int) or not (100 <= val <= 100000):
                 raise ServiceError("batch_size 必须为 100-100000 的整数", 400)
             saved["batch_size"] = val
+
+        # 执行模式（auto / agent_direct / api_key）：立即生效，支持全局禁用外部模型
+        if "execution_mode" in updates:
+            norm_mode = config.normalize_execution_mode(updates["execution_mode"])
+            if norm_mode is None:
+                raise ServiceError(
+                    "execution_mode 必须为 auto / agent_direct / api_key（或简称 agent / api）",
+                    400,
+                )
+            saved["execution_mode"] = norm_mode
 
         # 界面模式（simple/advanced）：前端 localStorage 为主存，后端为跨端备份。
         if "ui" in updates:

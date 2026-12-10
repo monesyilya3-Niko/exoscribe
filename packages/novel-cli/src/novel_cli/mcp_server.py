@@ -269,10 +269,10 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _tool_def(
         "novel_analyze",
-        "双模式智能拆书：mode=auto（默认）时有 API Key 用外部模型，无 Key 或鉴权/欠费熔断时自动切为 Agent 直接接管拆书。",
+        "双模式智能拆书：mode=auto（默认）时自动路由；mode=agent 强制纯 Agent 端接管（不调外部模型，使用 Agent 自身模型）。",
         {
             "book_id": {"type": "string", "description": "书籍 ID"},
-            "mode": {"type": "string", "description": "auto（默认）/ offline / start / full"},
+            "mode": {"type": "string", "description": "auto（默认）/ agent / offline / start / full"},
             "genre": {"type": "string", "description": "题材 slug，默认 unknown"},
             "model_id": {"type": "string", "description": "可选外部模型 ID"},
             "batch_size": {"type": "integer", "description": "可选批次字符上限"},

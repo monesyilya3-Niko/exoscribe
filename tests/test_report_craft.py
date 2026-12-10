@@ -153,8 +153,8 @@ class TestReportCraftRender(unittest.TestCase):
         self.assertIn("### 最值得学习复用的模式", report)
         self.assertIn("- 压力递增反弹模型", report)
 
-        # 8 维深度拆解断言
-        self.assertIn("## 8 维技法深度拆解", report)
+        # 10 维深度拆解断言
+        self.assertIn("## 10 维技法深度拆解", report)
         self.assertIn("### 伏笔技法", report)
         self.assertIn("**1. 微小物件暗线**", report)
         self.assertIn("- **伏笔回收率**：90%", report)

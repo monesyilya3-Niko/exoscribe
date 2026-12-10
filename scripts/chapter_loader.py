@@ -50,6 +50,7 @@ __all__ = [
     "EXCLUDED_DIR_NAMES",
     "discover_chapter_files",
     "is_chapter_filename",
+    "is_extra_filename",
     "load_chapter_texts",
     "read_text_file",
 ]
@@ -229,6 +230,11 @@ def _parse_cn_int(s: str) -> int | None:
 
 _AUX_STEM_RE = re.compile(r"番外|楔子|序章|设定|大纲|前言|后记")
 
+_EXTRA_NO_PATTERNS = (
+    re.compile(r"(?:番外|外传|附录)\s*([0-9零〇一二两三四五六七八九十百千万]+)"),
+    re.compile(r"^(\d{1,4})[-_. ].*(?:番外|外传|附录)"),
+)
+
 _CHAPTER_NO_PATTERNS = (
     re.compile(r"第\s*([0-9零〇一二两三四五六七八九十百千万]+)\s*[章回节]"),  # 第1章 / 第一百零一章 / 第 12 回
     re.compile(r"chapter[-_ ]?(\d+)", re.I),      # chapter-001 / Chapter 1
@@ -238,6 +244,26 @@ _CHAPTER_NO_PATTERNS = (
     # `^(\d+)[-_. ]` 匹配成年份 2026，所以先按"整段是不是日期"排除掉。
     re.compile(r"^(\d{1,4})[-_. ](?!\d{1,2}[-_. ]\d{1,2})"),
 )
+
+
+def _extra_number(path: Path):
+    """从独立番外文件名提取编号（仅在目录内无任何正文章节时作回退，避免与正文撞号）。"""
+    stem = path.stem
+    for pat in _EXTRA_NO_PATTERNS:
+        m = pat.search(stem)
+        if m:
+            num = _parse_cn_int(m.group(1))
+            if num is not None:
+                return num
+    return None
+
+
+def is_extra_filename(name: str) -> bool:
+    """文件名是否像带编号的独立番外文件（如 ``番外01_旧歌单.txt``）。"""
+    path = Path(name)
+    if path.suffix.lower() not in {".txt", ".md"}:
+        return False
+    return _extra_number(path) is not None
 
 
 def _chapter_number(path: Path):
@@ -378,6 +404,50 @@ def discover_chapter_files(source) -> dict:
     for number in {n for by_number in aliases.values() for n in by_number}:
         files.pop(number, None)
 
+    # 2026-12-09（Round K 实测修复 E2）：若目录内没有任何常规正文章节，
+    # 但存在带编号的独立番外文件（如 02_番外10篇_纯享直传/番外01_...txt），
+    # 回退按番外编号加载。与正文混放时本分支绝不触发，零撞号风险。
+    if not files and not duplicates and not aliases:
+        extra_candidates = {}
+        extra_aliases = {}
+        extra_accepted = {}
+        extra_ignored = []
+        extra_ignored_seen = set()
+        for root in _scan_roots(source):
+            for path in sorted(root.rglob("*")):
+                if path.suffix.lower() not in {".txt", ".md"} or not path.is_file():
+                    continue
+                relative = path.relative_to(root)
+                number = None if _is_excluded(relative.parts[:-1]) else _extra_number(path)
+                resolved = _resolve_physical(path)
+                if number is None:
+                    if resolved not in extra_ignored_seen:
+                        extra_ignored_seen.add(resolved)
+                        extra_ignored.append(path)
+                    continue
+                known = extra_accepted.get(resolved)
+                if known is not None:
+                    known_number, known_path = known
+                    if known_number == number:
+                        continue
+                    extra_aliases.setdefault(resolved, {known_number: known_path})[number] = path
+                    continue
+                extra_accepted[resolved] = (number, path)
+                extra_candidates.setdefault(number, {})[resolved] = path
+        if extra_candidates or extra_aliases:
+            files = {}
+            duplicates = {}
+            for number in sorted(extra_candidates):
+                paths = sorted(extra_candidates[number].values())
+                if len(paths) > 1:
+                    duplicates[number] = paths
+                else:
+                    files[number] = paths[0]
+            for number in {n for by_number in extra_aliases.values() for n in by_number}:
+                files.pop(number, None)
+            aliases = extra_aliases
+            ignored = extra_ignored
+
     result["files"] = files
     result["ignored"] = ignored
     result["duplicates"] = duplicates
@@ -438,11 +508,34 @@ def _first_alias(aliases: dict):
     return min(aliases.items(), key=lambda item: (min(item[1]), str(item[0])))
 
 
-def load_chapter_texts(source) -> dict:
+def _split_single_combined_text(text: str) -> dict | None:
+    """若单个文本文件包含 >=2 个实质章节标题，按章节拆分为 ``{1: ..., 2: ...}``。
+
+    2026-12-09（Round K 实测修复 E4）：整本合集 TXT 直接传入全书质检/QC 时，
+    旧实现将其整本作为 Ch1 单章处理，触发虚假时间线与整段重复告警。
+    单章文件（0 或 1 个章标）返回 None，保持原有单章行为不变。
+    """
+    try:
+        import sampler as _sampler
+    except ImportError:  # pragma: no cover
+        from scripts import sampler as _sampler
+    parsed = _sampler.split_chapters(text)
+    named = [(t, b) for t, b in parsed if t != "（无标题开头）"]
+    if len(named) < 2:
+        return None
+    return {
+        idx: (f"{title}\n\n{body}" if title else body)
+        for idx, (title, body) in enumerate(named, start=1)
+    }
+
+
+def load_chapter_texts(source, *, split_combined_file: bool = False) -> dict:
     """把章节目录 / 单章文件归一为 ``{章号: 文本}``（按章号升序）。
 
     Args:
         source: 章节目录、单章 txt 文件路径；不存在时返回空 dict。
+        split_combined_file: 为 True 且 source 为包含 >=2 个显式章节标题的单个全本
+            合集文件时，自动按章拆分返回 ``{1: ..., 2: ...}``；单章文件不受影响。
 
     Returns:
         dict[int, str]: 章号 → 正文。传入 novel_dir 时，novel_dir 自身的 ``*.txt``
@@ -455,15 +548,22 @@ def load_chapter_texts(source) -> dict:
         ChapterLoadError: 同一章号命中多个不同物理文件（信息含全部候选路径）。
         OSError / UnicodeError: 文件读取或解码失败（信息含问题文件路径）。
     """
-    diagnostic = discover_chapter_files(source)
+    src_path = Path(source)
+    diagnostic = discover_chapter_files(src_path)
     if diagnostic["aliases"]:
         physical, by_number = _first_alias(diagnostic["aliases"])
-        raise ChapterAliasError(source, physical, by_number)
+        raise ChapterAliasError(src_path, physical, by_number)
     if diagnostic["duplicates"]:
         number = min(diagnostic["duplicates"])
-        raise ChapterLoadError(source, number, diagnostic["duplicates"][number])
-    return {number: read_text_file(path)
-            for number, path in diagnostic["files"].items()}
+        raise ChapterLoadError(src_path, number, diagnostic["duplicates"][number])
+    texts = {number: read_text_file(path)
+             for number, path in diagnostic["files"].items()}
+    if split_combined_file and src_path.is_file() and len(texts) == 1:
+        single_text = next(iter(texts.values()))
+        split_map = _split_single_combined_text(single_text)
+        if split_map:
+            return split_map
+    return texts
 
 
 if __name__ == "__main__":  # pragma: no cover - 诊断入口

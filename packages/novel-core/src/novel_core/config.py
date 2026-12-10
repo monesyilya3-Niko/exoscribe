@@ -366,6 +366,57 @@ def batch_size_from_env() -> int:
     return DEFAULT_BATCH_SIZE
 
 
+VALID_EXECUTION_MODES = ("auto", "agent_direct", "api_key")
+
+_EXECUTION_MODE_ALIASES = {
+    "auto": "auto",
+    "agent": "agent_direct",
+    "agent_direct": "agent_direct",
+    "agent-direct": "agent_direct",
+    "offline": "agent_direct",
+    "local": "agent_direct",
+    "api": "api_key",
+    "api_key": "api_key",
+    "api-key": "api_key",
+    "external": "api_key",
+}
+
+
+def normalize_execution_mode(raw: object) -> str | None:
+    """将执行模式字符串归一化为 auto / agent_direct / api_key；非法返回 None。"""
+    if not isinstance(raw, str):
+        return None
+    return _EXECUTION_MODE_ALIASES.get(raw.strip().lower())
+
+
+def resolve_execution_mode() -> str:
+    """解析全局执行模式：环境变量 > settings.json > 默认 auto（每次实时求值）。
+
+    - ``auto``：有可用外部 API Key 时走外部模型，无 Key 或熔断时切为 Agent 直接接管；
+    - ``agent_direct``：全局强制纯 Agent 端模式（完全禁用外部模型，即使本地残留 Key 也不调用外部 API）；
+    - ``api_key``：偏好外部模型 API。
+    """
+    env_raw = (
+        os.environ.get("EXOSCRIBE_EXECUTION_MODE")
+        or os.environ.get("NOVEL_LAB_EXECUTION_MODE")
+        or ""
+    ).strip()
+    if env_raw:
+        parsed_env = normalize_execution_mode(env_raw)
+        if parsed_env is not None:
+            return parsed_env
+    saved = _saved_settings().get("execution_mode")
+    parsed_saved = normalize_execution_mode(saved)
+    if parsed_saved is not None:
+        return parsed_saved
+    return "auto"
+
+
+def is_agent_direct_forced() -> bool:
+    """是否已启用全局纯 Agent 端模式（禁止调用任何外部大模型 API）。"""
+    return resolve_execution_mode() == "agent_direct"
+
+
 def _saved_settings() -> dict:
     """读取 ``STATE_ROOT/settings.json``（惰性、失败即空）。
 

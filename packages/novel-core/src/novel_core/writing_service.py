@@ -821,6 +821,34 @@ def assemble(name: str, genre: str, skip_craft: bool = False) -> dict[str, Any]:
         cc_fp = config.ASSETS_ROOT / f"{name}-craft-card.json"
         built.append((cc_fp, cc))
 
+    # 2026-12-09（Round K 修复 E5）：组装前自动定位语料全文并清洗 12-gram 原文重合。
+    # GUI/MCP 路径式导入只在 SQLite books 表记录 source_path，不复制百万字文件到 corpus/；
+    # 此处优先取 books.source_path，其次查 corpus/<name>.(txt|md)，确保 4 类卡组装后天然合规。
+    corpus_text: str | None = None
+    corpus_candidates: list[Path] = []
+    if db_books and db_books[0].get("source_path"):
+        src_val = str(db_books[0]["source_path"]).strip()
+        if src_val and not src_val.startswith("curated://"):
+            corpus_candidates.append(Path(src_val))
+    for suffix in (".txt", "_chosen.txt", ".md", "_chosen.md"):
+        corpus_candidates.append(config.CORPUS_DIR / f"{name}{suffix}")
+    for cfp in corpus_candidates:
+        try:
+            if cfp.is_file() and not cfp.is_symlink():
+                corpus_text = engine_adapter.read_chapter_text(cfp)
+                break
+        except (OSError, UnicodeError) as exc:
+            _log.debug("assemble 读取原文语料跳过 %s: %s", cfp, exc)
+
+    cleaned_verbatim_total = 0
+    if corpus_text:
+        cleaned_built: list[tuple[Path, dict[str, Any]]] = []
+        for fp, card in built:
+            cleaned_card, n_cleaned = engine_adapter.clean_verbatim(card, corpus_text)
+            cleaned_verbatim_total += int(n_cleaned or 0)
+            cleaned_built.append((fp, cleaned_card))
+        built = cleaned_built
+
     # 先校验全部内存对象，任一存在硬错误则阻断写盘，不覆盖旧资产
     for fp, card in built:
         errs, _warns = engine_adapter.validate_asset_card(card, fp.name)
@@ -866,7 +894,12 @@ def assemble(name: str, genre: str, skip_craft: bool = False) -> dict[str, Any]:
     asset_index.index.invalidate()
     engine_adapter.invalidate_genre_cache()
 
-    return {"name": name, "genre": genre, "written": written}
+    return {
+        "name": name,
+        "genre": genre,
+        "written": written,
+        "cleaned_verbatim": cleaned_verbatim_total,
+    }
 
 
 def assemble_candidates() -> list[dict[str, Any]]:
@@ -973,8 +1006,9 @@ def generate(voice: str, project: str, chapter_no: int, task: str,
 
     task_id = f"w-{uuid.uuid4().hex[:12]}"
 
-    # 无模型或未就绪密钥降级（同步返回，不占并发额度；测试 mock llm_chat 时放行）
-    if not engine_adapter.any_model_configured() or (
+    # 纯 Agent 端强制模式（禁用外部模型）或无模型/未就绪密钥降级（同步返回，不占并发额度）
+    forced_agent = config.is_agent_direct_forced()
+    if forced_agent or not engine_adapter.any_model_configured() or (
         not engine_adapter.any_model_ready() and not _is_chat_mocked()
     ):
         chapter_path = (novel_dir / "chapters" / f"arc-{_arc_for_chapter(chapter_no)}"
@@ -985,16 +1019,23 @@ def generate(voice: str, project: str, chapter_no: int, task: str,
             system, chapter_path, pass_line)
         guide_path = novel_dir / "AI接管写作任务.md"
         guide_path.write_text(guide, encoding="utf-8")
+        notice = (
+            "当前已启用纯 Agent 端模式（禁用外部模型）：请将指引与 prompt 交给当前 Agent 使用自身模型直接写作，写完后落盘保存。"
+            if forced_agent
+            else "未配置外部模型：请把指引与 prompt 交给会话内智能写作，写完后用「手动入库」贴回。"
+        )
         with _WRITING_LOCK:
             _WRITING_TASKS[task_id] = {
                 "task_id": task_id, "status": "degraded", "mode": "no_model",
+                "execution_mode": "agent_direct",
+                "external_models_disabled": forced_agent,
                 "created_at": time.time(),
                 "chapter_no": chapter_no, "target_score": target_score,
                 "pass_line": pass_line, "prompt": system,
                 "guide_markdown": guide,
                 "guide_path": migrate.rel_path(guide_path),
                 "chapter_path": migrate.rel_path(chapter_path),
-                "notice": "未配置外部模型：请把指引与 prompt 交给会话内智能写作，写完后用「手动入库」贴回。",
+                "notice": notice,
                 "error": None,
             }
         return _WRITING_TASKS[task_id]

@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 
-from novel_core import engine_adapter, services
+from novel_core import config, engine_adapter, services
 from novel_core.logging_setup import get_logger
 from novel_core.services import ServiceError
 
@@ -263,9 +263,20 @@ def _h_asset(params: dict[str, Any], _body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _h_models(params: dict[str, Any], _body: dict[str, Any]) -> dict[str, Any]:
-    return ok({"models": engine_adapter.list_models(),
-               "any_configured": engine_adapter.any_model_configured(),
-               "any_ready": engine_adapter.any_model_ready()})
+    external_disabled = config.is_agent_direct_forced()
+    raw_ready = engine_adapter.any_model_ready()
+    effective_ready = False if external_disabled else raw_ready
+    models = engine_adapter.list_models()
+    if external_disabled:
+        models = [{**m, "ready": False} for m in models]
+    return ok({
+        "models": models,
+        "any_configured": engine_adapter.any_model_configured(),
+        "any_ready": effective_ready,
+        "execution_mode": "agent_direct" if external_disabled else ("api_key" if effective_ready else "agent_direct"),
+        "configured_execution_mode": config.resolve_execution_mode(),
+        "external_models_disabled": external_disabled,
+    })
 
 
 # ---------------------------------------------------------------------------

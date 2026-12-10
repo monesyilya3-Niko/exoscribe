@@ -105,8 +105,9 @@ def _load_texts(chapter_dir: str) -> dict:
     2026-09-16: 委托 `chapter_loader.load_chapter_texts()`——与 book_quality /
     logic_check 共用同一套发现规则（排除备份/构建目录，同章号冲突抛
     `ChapterLoadError`，它是 `ValueError` 子类，故调用方按 ValueError 处理即可）。
+    2026-12-09: 单文件全本合集 TXT 自动按多章拆分（split_combined_file=True）。
     """
-    return chapter_loader.load_chapter_texts(chapter_dir)
+    return chapter_loader.load_chapter_texts(chapter_dir, split_combined_file=True)
 
 
 def _load_json(path) -> dict:

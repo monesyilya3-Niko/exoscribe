@@ -540,6 +540,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="组装 AI 产出的 pass1-5 JSON 为可入库资产")
     ap.add_argument("name", help="书名（corpus/raw/ 下的目录名，如 chireng_chosen）")
     ap.add_argument("--genre", default="unknown", help="题材 id，如 campus-redemption")
+    ap.add_argument("--book", help="可选原文语料路径（用于 12-gram 原文自动清洗）")
     ap.add_argument("--skip-craft", action="store_true", help="跳过 craft-card（pass5 缺失时用）")
     args = ap.parse_args(argv)
 
@@ -570,14 +571,15 @@ def main(argv: list[str] | None = None) -> int:
     dialogue["dialogue_ratio"] = metrics.get("dialogue_ratio", 0)
     voice = assemble_voice_card(name, args.genre, manifest, metrics,
                                 voices, narration, dialogue, emotion, imagery, banned)
-    # 2026-09-01 集成：组装后自动清洗原文引用（若原文语料存在），
-    # 避免 pass2/pass5 归一化重新带入原文台词导致 compliance REJECT。
-    book_path = _find_corpus_book(name)
+    # 2026-09-01 集成 / 2026-12-09 Round K 扩展：组装后对四类资产均自动清洗原文引用，
+    # 避免 pass1/pass2/pass4/pass5 夹带连续 12 字原文导致 compliance REJECT。
+    explicit_book = Path(args.book) if args.book else None
+    book_path = explicit_book if (explicit_book and explicit_book.is_file()) else _find_corpus_book(name)
     corpus_text = chapter_loader.read_text_file(book_path) if book_path else None
     if corpus_text is not None and book_path is not None:
         voice, cleaned = _clean_verbatim(voice, corpus_text)
         if cleaned:
-            print(f"  ⚠ 已清洗 {cleaned} 处原文引用（corpus/{book_path.name}）")
+            print(f"  ⚠ 已清洗 {cleaned} 处原文引用（{book_path.name}）")
     # 2026-09-21 总工重构：四类资产**先组装到内存**，校验全通过后才落盘。
     # 此前是「组装一个写一个」，校验在写盘之后——一旦校验失败，磁盘上的旧资产
     # 已被覆盖，只能靠 git / 备份找回。数据安全优先于流程简洁。
@@ -587,13 +589,21 @@ def main(argv: list[str] | None = None) -> int:
 
     # 2. structure-obs
     print("[2/4] 组装 structure-obs:")
-    built.append(("structure-obs", ASSETS_DIR / f"{name}-structure-obs.json",
-                  assemble_obs("structure", name, args.genre, pass1)))
+    struct_obs = assemble_obs("structure", name, args.genre, pass1)
+    if corpus_text is not None and book_path is not None:
+        struct_obs, cleaned_so = _clean_verbatim(struct_obs, corpus_text)
+        if cleaned_so:
+            print(f"  ⚠ 已清洗 {cleaned_so} 处原文引用（{book_path.name}）")
+    built.append(("structure-obs", ASSETS_DIR / f"{name}-structure-obs.json", struct_obs))
 
     # 3. commercial-obs
     print("[3/4] 组装 commercial-obs:")
-    built.append(("commercial-obs", ASSETS_DIR / f"{name}-commercial-obs.json",
-                  assemble_obs("commercial", name, args.genre, pass4)))
+    comm_obs = assemble_obs("commercial", name, args.genre, pass4)
+    if corpus_text is not None and book_path is not None:
+        comm_obs, cleaned_co = _clean_verbatim(comm_obs, corpus_text)
+        if cleaned_co:
+            print(f"  ⚠ 已清洗 {cleaned_co} 处原文引用（{book_path.name}）")
+    built.append(("commercial-obs", ASSETS_DIR / f"{name}-commercial-obs.json", comm_obs))
 
     # 4. craft-card（pass5 可选）
     if args.skip_craft:
@@ -605,7 +615,7 @@ def main(argv: list[str] | None = None) -> int:
         if corpus_text is not None and book_path is not None:
             craft_card, cleaned_cc = _clean_verbatim(craft_card, corpus_text)
             if cleaned_cc:
-                print(f"  ⚠ 已清洗 {cleaned_cc} 处原文引用（corpus/{book_path.name}）")
+                print(f"  ⚠ 已清洗 {cleaned_cc} 处原文引用（{book_path.name}）")
         built.append(("craft-card", ASSETS_DIR / f"{name}-craft-card.json", craft_card))
 
     # 4.5 注入来源指纹（2026-09-21）：让资产能自证「来自哪一版 pass 产出」

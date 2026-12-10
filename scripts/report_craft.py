@@ -174,7 +174,7 @@ def render_craft_report(craft: dict) -> str:
     lines.append("---")
     lines.append("")
 
-    # 8 维深度拆解
+    # 10 维深度拆解
     DIMENSIONS = [
         ("foreshadowing", "伏笔技法"),
         ("information_release", "信息释放技法"),
@@ -188,7 +188,7 @@ def render_craft_report(craft: dict) -> str:
         ("emotional_algorithm", "情感算法"),
     ]
 
-    lines.append("## 8 维技法深度拆解\n")
+    lines.append(f"## {len(DIMENSIONS)} 维技法深度拆解\n")
     for dim_key, dim_label in DIMENSIONS:
         section = _dimension_section(dim_key, analysis.get(dim_key, {}), dim_label)
         if section:

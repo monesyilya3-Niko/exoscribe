@@ -908,6 +908,12 @@ def chapter_scan_rules() -> tuple[Callable[[str], bool], frozenset[str]]:
     return is_chapter_filename, frozenset(EXCLUDED_DIR_NAMES)
 
 
+def is_extra_chapter_filename(name: str) -> bool:
+    """文件名是否像带编号的独立番外文件（出口转发 scripts.chapter_loader.is_extra_filename）。"""
+    from scripts.chapter_loader import is_extra_filename
+    return bool(is_extra_filename(name))
+
+
 def chapter_number_from_path(path: str | Path) -> int | None:
     """从文件名解析真实章号；取不到返回 None（2026-11-05 新增）。
 
